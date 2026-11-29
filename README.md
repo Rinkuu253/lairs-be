@@ -4,7 +4,7 @@ Backend aplikasi kasir Laris untuk kafe/restoran: multi tenant, PIN karyawan, me
 
 **Stack:** [Bun](https://bun.sh) · [ElysiaJS](https://elysiajs.com) · PostgreSQL · [Drizzle ORM](https://orm.drizzle.team) · validasi skema bawaan Elysia (`t`, TypeBox) · OpenAPI di `/docs`.
 
-Kontrak API: [docs/API.md](docs/API.md).
+Kontrak API: [docs/API.md](docs/API.md). Deploy ke VPS: [deploy/README.md](deploy/README.md).
 
 ## Menjalankan
 

@@ -1,0 +1,6 @@
+# API_DOMAIN diisi dari .env (mis. api.kopimat.id -> HTTPS otomatis).
+# Kalau kosong, compose mengisinya ":80" (HTTP biasa).
+{$API_DOMAIN} {
+	encode gzip
+	reverse_proxy api:3000
+}
