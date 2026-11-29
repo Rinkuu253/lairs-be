@@ -1,0 +1,284 @@
+import { sql } from 'drizzle-orm'
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
+import type { ReceiptSettings } from '../../modules/settings/domain/receipt-settings'
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
+const createdAt = () => ts('created_at').notNull().defaultNow()
+const updatedAt = () => ts('updated_at').notNull().defaultNow()
+
+// ---------- Tenant dan akun ----------
+
+export const tenants = pgTable('tenants', {
+  id: uuid('id').primaryKey(),
+  name: text('name').notNull(),
+  timezone: text('timezone').notNull().default('Asia/Jakarta'),
+  /** Hari bisnis berakhir pada menit ke-N setelah tengah malam (240 = 04.00). */
+  businessDayCutoffMinutes: integer('business_day_cutoff_minutes').notNull().default(240),
+  createdAt: createdAt(),
+})
+
+/** Satu outlet per tenant di v1; kolom outlet disiapkan untuk multi cabang. */
+export const outlets = pgTable('outlets', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  name: text('name').notNull(),
+  createdAt: createdAt(),
+})
+
+/** Pemilik/manajer yang masuk dashboard dengan email + password. */
+export const owners = pgTable(
+  'owners',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('owners_email_uq').on(sql`lower(${t.email})`)],
+)
+
+export const refreshTokens = pgTable(
+  'refresh_tokens',
+  {
+    id: uuid('id').primaryKey(),
+    ownerId: uuid('owner_id').notNull().references(() => owners.id),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    revokedAt: ts('revoked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('refresh_tokens_hash_uq').on(t.tokenHash)],
+)
+
+export const devices = pgTable(
+  'devices',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    outletId: uuid('outlet_id').notNull().references(() => outlets.id),
+    name: text('name').notNull(),
+    code: text('code').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    lastSyncAt: ts('last_sync_at'),
+    revokedAt: ts('revoked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('devices_tenant_code_uq').on(t.tenantId, t.code),
+    uniqueIndex('devices_token_hash_uq').on(t.tokenHash),
+  ],
+)
+
+/** Karyawan yang masuk kasir dengan PIN (diverifikasi lokal di perangkat). */
+export const employees = pgTable(
+  'employees',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    role: text('role').notNull(), // kasir | supervisor | pemilik
+    pinHash: text('pin_hash').notNull(),
+    pinSalt: text('pin_salt').notNull(),
+    active: boolean('active').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('employees_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+// ---------- Menu ----------
+
+export const categories = pgTable(
+  'categories',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    sort: integer('sort').notNull().default(0),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('categories_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+export interface MenuAddon {
+  id: string
+  name: string
+  price: number
+}
+
+export const menuItems = pgTable(
+  'menu_items',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    categoryId: uuid('category_id').references(() => categories.id),
+    name: text('name').notNull(),
+    price: integer('price').notNull(),
+    available: boolean('available').notNull().default(true),
+    addons: jsonb('addons').$type<MenuAddon[]>().notNull().default([]),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('menu_items_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+// ---------- Pengaturan struk ----------
+
+
+export const receiptSettings = pgTable('receipt_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  data: jsonb('data').$type<ReceiptSettings>().notNull(),
+  updatedAt: updatedAt(),
+})
+
+// ---------- Transaksi ----------
+
+export const shifts = pgTable('shifts', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  deviceId: uuid('device_id').notNull().references(() => devices.id),
+  employeeId: uuid('employee_id').notNull(),
+  openedAt: ts('opened_at').notNull(),
+  openingCash: integer('opening_cash').notNull(),
+  closedAt: ts('closed_at'),
+  closingCash: integer('closing_cash'),
+  expectedCash: integer('expected_cash'),
+  difference: integer('difference'),
+  receivedAt: ts('received_at').notNull().defaultNow(),
+})
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    outletId: uuid('outlet_id').notNull().references(() => outlets.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    shiftId: uuid('shift_id'),
+    employeeId: uuid('employee_id'),
+    number: text('number').notNull(),
+    orderType: text('order_type').notNull(),
+    tableName: text('table_name'),
+    subtotal: integer('subtotal').notNull(),
+    discount: integer('discount').notNull().default(0),
+    serviceCharge: integer('service_charge').notNull(),
+    tax: integer('tax').notNull(),
+    taxIncluded: boolean('tax_included').notNull().default(false),
+    rounding: integer('rounding').notNull(),
+    total: integer('total').notNull(),
+    /** Selalu 'paid'. Batal/refund dicatat di order_events, order tidak diubah. */
+    status: text('status').notNull().default('paid'),
+    /** Penanda untuk ditinjau pemilik, mis. clock_skew, menu_item_missing. */
+    flags: text('flags').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: ts('created_at').notNull(),
+    paidAt: ts('paid_at').notNull(),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('orders_tenant_number_uq').on(t.tenantId, t.number),
+    index('orders_tenant_paid_idx').on(t.tenantId, t.paidAt),
+  ],
+)
+
+export interface OrderItemAddon {
+  addonId: string | null
+  name: string
+  price: number
+  isCustom: boolean
+}
+
+export const orderItems = pgTable(
+  'order_items',
+  {
+    id: uuid('id').primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    tenantId: uuid('tenant_id').notNull(),
+    menuItemId: uuid('menu_item_id'),
+    isCustom: boolean('is_custom').notNull(),
+    name: text('name').notNull(),
+    categoryName: text('category_name'),
+    unitPrice: integer('unit_price').notNull(),
+    /** Harga master saat transaksi, terisi jika kasir mengubah harga. */
+    menuPrice: integer('menu_price'),
+    priceChanged: boolean('price_changed').notNull().default(false),
+    qty: integer('qty').notNull(),
+    discount: integer('discount').notNull().default(0),
+    note: text('note'),
+    addons: jsonb('addons').$type<OrderItemAddon[]>().notNull().default([]),
+    lineTotal: integer('line_total').notNull(),
+  },
+  (t) => [index('order_items_order_idx').on(t.orderId)],
+)
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    tenantId: uuid('tenant_id').notNull(),
+    method: text('method').notNull(), // cash | qris | edc (dicatat manual)
+    amount: integer('amount').notNull(),
+    received: integer('received'),
+    change: integer('change'),
+    reference: text('reference'),
+  },
+  (t) => [index('payments_order_idx').on(t.orderId)],
+)
+
+/** Catatan batal (void) dan refund. Menunjuk ke order asal. */
+export const orderEvents = pgTable(
+  'order_events',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    type: text('type').notNull(), // void | refund
+    amount: integer('amount').notNull(),
+    reason: text('reason').notNull(),
+    approvedBy: uuid('approved_by'),
+    source: text('source').notNull(), // device | dashboard
+    flags: text('flags').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: ts('created_at').notNull(),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('order_events_order_idx').on(t.orderId),
+    // satu void per order, juga saat dua perangkat mengirim bersamaan
+    uniqueIndex('order_events_one_void_uq').on(t.orderId).where(sql`type = 'void'`),
+  ],
+)
+
+/** Log entri outbox yang sudah diterima, kunci idempotensi /sync/push. */
+export const syncEntries = pgTable('sync_entries', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  type: text('type').notNull(),
+  entityId: uuid('entity_id').notNull(),
+  status: text('status').notNull(),
+  reason: text('reason'),
+  receivedAt: ts('received_at').notNull().defaultNow(),
+})

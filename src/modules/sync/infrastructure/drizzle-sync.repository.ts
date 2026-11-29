@@ -1,0 +1,146 @@
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { Database } from '../../../infrastructure/db/client'
+import { orderEvents, orderItems, orders, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
+import type { SyncEntryRecord, SyncRepository } from '../application/ports'
+
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
+
+export class DrizzleSyncRepository implements SyncRepository {
+  constructor(private readonly db: Database) {}
+
+  async findEntries(tenantId: string, ids: string[]) {
+    const map = new Map<string, SyncEntryRecord>()
+    if (ids.length === 0) return map
+    const rows = await this.db
+      .select()
+      .from(syncEntries)
+      .where(and(eq(syncEntries.tenantId, tenantId), inArray(syncEntries.id, ids)))
+    for (const r of rows) map.set(r.id, r as SyncEntryRecord)
+    return map
+  }
+
+  async recordEntry(entry: SyncEntryRecord) {
+    await this.db.insert(syncEntries).values(entry).onConflictDoNothing()
+  }
+
+  private async record(tx: Tx, entry: SyncEntryRecord | null) {
+    if (entry) await tx.insert(syncEntries).values(entry)
+  }
+
+  async orderExists(tenantId: string, orderId: string) {
+    const [r] = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)))
+    return !!r
+  }
+
+  async orderNumberTaken(tenantId: string, number: string) {
+    const [r] = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.number, number)))
+    return !!r
+  }
+
+  async insertPaidOrder(
+    entry: SyncEntryRecord,
+    { order: o, items, payments: pays }: Parameters<SyncRepository['insertPaidOrder']>[1],
+    meta: { tenantId: string; outletId: string; flags: string[] },
+  ) {
+    await this.db.transaction(async (tx) => {
+      await this.record(tx, entry)
+      await tx.insert(orders).values({
+        id: o.id,
+        tenantId: meta.tenantId,
+        outletId: meta.outletId,
+        deviceId: o.deviceId,
+        shiftId: o.shiftId,
+        employeeId: o.employeeId,
+        number: o.number,
+        orderType: o.orderType,
+        tableName: o.table,
+        subtotal: o.subtotal,
+        discount: o.discount ?? 0,
+        serviceCharge: o.serviceCharge,
+        tax: o.tax,
+        taxIncluded: o.taxIncluded ?? false,
+        rounding: o.rounding,
+        total: o.total,
+        flags: meta.flags,
+        createdAt: new Date(o.createdAt),
+        paidAt: new Date(o.paidAt),
+      })
+      await tx.insert(orderItems).values(
+        items.map((it) => ({
+          id: it.id,
+          orderId: o.id,
+          tenantId: meta.tenantId,
+          menuItemId: it.menuItemId,
+          isCustom: it.isCustom,
+          name: it.name,
+          categoryName: it.categoryName ?? (it.isCustom ? 'Custom' : null),
+          unitPrice: it.unitPrice,
+          menuPrice: it.menuPrice,
+          priceChanged: it.priceChanged,
+          qty: it.qty,
+          discount: it.discount ?? 0,
+          note: it.note,
+          addons: it.addons,
+          lineTotal: it.lineTotal,
+        })),
+      )
+      await tx.insert(payments).values(
+        pays.map((p) => ({ ...p, orderId: o.id, tenantId: meta.tenantId })),
+      )
+    })
+  }
+
+  async findOrderSummary(tenantId: string, orderId: string) {
+    const [r] = await this.db
+      .select({
+        id: orders.id,
+        total: orders.total,
+        voided: sql<boolean>`exists (select 1 from ${orderEvents} e where e.order_id = "orders"."id" and e.type = 'void')`,
+        refunded: sql<number>`coalesce((select sum(e.amount) from ${orderEvents} e where e.order_id = "orders"."id" and e.type = 'refund'), 0)::int`,
+      })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)))
+    return r ?? null
+  }
+
+  async insertOrderEvent(entry: SyncEntryRecord | null, ev: Parameters<SyncRepository['insertOrderEvent']>[1]) {
+    await this.db.transaction(async (tx) => {
+      await this.record(tx, entry)
+      await tx.insert(orderEvents).values(ev)
+    })
+  }
+
+  async shiftExists(tenantId: string, shiftId: string) {
+    const [r] = await this.db
+      .select({ id: shifts.id })
+      .from(shifts)
+      .where(and(eq(shifts.tenantId, tenantId), eq(shifts.id, shiftId)))
+    return !!r
+  }
+
+  async insertShift(entry: SyncEntryRecord, s: Parameters<SyncRepository['insertShift']>[1]) {
+    await this.db.transaction(async (tx) => {
+      await this.record(tx, entry)
+      await tx.insert(shifts).values(s)
+    })
+  }
+
+  async closeShift(entry: SyncEntryRecord, tenantId: string, shiftId: string, c: Parameters<SyncRepository['closeShift']>[3]) {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(shifts)
+        .set(c)
+        .where(and(eq(shifts.tenantId, tenantId), eq(shifts.id, shiftId)))
+        .returning({ id: shifts.id })
+      if (rows.length === 0) return false
+      await this.record(tx, entry)
+      return true
+    })
+  }
+}

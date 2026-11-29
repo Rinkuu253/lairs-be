@@ -1,0 +1,191 @@
+import type { Clock } from '../../../shared/application/ports'
+import type { SyncEntryType, SyncResultStatus } from '../../../shared/domain/types'
+import type { AuthRepository } from '../../auth/application/ports'
+import type { Device } from '../../devices/domain/device'
+import type { EmployeeRepository } from '../../employees/application/ports'
+import { toDeviceEmployee } from '../../employees/domain/employee'
+import type { CategoryRepository, MenuItemRepository } from '../../menu/application/ports'
+import { toPublicCategory, toPublicMenuItem } from '../../menu/domain/menu'
+import type { ReceiptSettingsRepository } from '../../settings/application/ports'
+import { detectOrderFlags, validatePaidOrder, type PaidOrder } from '../domain/order'
+import { applyOrderEvent, type OrderEventPayload } from './order-events'
+import type { SyncEntryRecord, SyncRepository } from './ports'
+
+export interface PushEntry {
+  id: string
+  type: SyncEntryType
+  entityId: string
+  createdAt: string
+  payload: unknown
+}
+
+export interface PushResult {
+  id: string
+  status: SyncResultStatus
+  reason?: string
+  flags?: string[]
+}
+
+const isUniqueViolation = (err: unknown) =>
+  typeof err === 'object' && err !== null && ((err as { code?: string }).code === '23505' ||
+    (err as { cause?: { code?: string } }).cause?.code === '23505')
+
+/** Cursor pull dimundurkan sedikit agar tulisan yang bersamaan tidak terlewat. */
+const CURSOR_OVERLAP_MS = 5_000
+
+export class SyncService {
+  constructor(
+    private readonly repo: SyncRepository,
+    private readonly auth: AuthRepository,
+    private readonly employees: EmployeeRepository,
+    private readonly categories: CategoryRepository,
+    private readonly menuItems: MenuItemRepository,
+    private readonly receipts: ReceiptSettingsRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  async pull(device: Device, since: Date | null) {
+    const now = this.clock.now()
+    const [tenant, cats, items, emps, receiptSettings] = await Promise.all([
+      this.auth.findTenantById(device.tenantId),
+      this.categories.changedSince(device.tenantId, since),
+      this.menuItems.changedSince(device.tenantId, since),
+      this.employees.changedSince(device.tenantId, since),
+      this.receipts.get(device.tenantId),
+    ])
+    return {
+      cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
+      serverTime: now.toISOString(),
+      tenant: { id: tenant!.id, name: tenant!.name },
+      device: { id: device.id, code: device.code, name: device.name },
+      categories: cats.map(toPublicCategory),
+      menuItems: items.map(toPublicMenuItem),
+      employees: emps.map(toDeviceEmployee),
+      receiptSettings,
+    }
+  }
+
+  /** Entri diproses berurutan; hasil per entri, satu entri gagal tidak menggagalkan yang lain. */
+  async push(device: Device, entries: PushEntry[]): Promise<PushResult[]> {
+    const seen = await this.repo.findEntries(
+      device.tenantId,
+      entries.map((e) => e.id),
+    )
+    const results: PushResult[] = []
+    for (const entry of entries) {
+      const prev = seen.get(entry.id)
+      if (prev) {
+        results.push({ id: entry.id, status: 'duplicate' })
+        continue
+      }
+      try {
+        const r = await this.apply(device, entry)
+        results.push(r)
+        seen.set(entry.id, this.record(device, entry, r.status, r.reason))
+      } catch (err) {
+        // Pengiriman bersamaan dari tab lain: entri/ID yang sama sudah masuk duluan.
+        if (isUniqueViolation(err)) results.push({ id: entry.id, status: 'duplicate' })
+        else throw err
+      }
+    }
+    return results
+  }
+
+  private record(device: Device, e: PushEntry, status: SyncResultStatus, reason?: string): SyncEntryRecord {
+    return {
+      id: e.id,
+      tenantId: device.tenantId,
+      deviceId: device.id,
+      type: e.type,
+      entityId: e.entityId,
+      status,
+      reason: reason ?? null,
+    }
+  }
+
+  private async reject(device: Device, e: PushEntry, reason: string): Promise<PushResult> {
+    await this.repo.recordEntry(this.record(device, e, 'rejected', reason))
+    return { id: e.id, status: 'rejected', reason }
+  }
+
+  private async apply(device: Device, e: PushEntry): Promise<PushResult> {
+    switch (e.type) {
+      case 'order.paid':
+        return this.applyPaid(device, e, e.payload as PaidOrder)
+      case 'order.voided':
+      case 'order.refunded': {
+        const p = e.payload as OrderEventPayload
+        const outcome = await applyOrderEvent(
+          { repo: this.repo, employees: this.employees },
+          { tenantId: device.tenantId, type: e.type === 'order.voided' ? 'void' : 'refund', source: 'device', payload: p },
+          (status, reason) => this.record(device, e, status, reason),
+        )
+        if (outcome.status === 'rejected') return this.reject(device, e, outcome.reason!)
+        return { id: e.id, ...outcome }
+      }
+      case 'shift.opened': {
+        const p = e.payload as { id: string; employeeId: string; deviceId: string; openedAt: string; openingCash: number }
+        if (p.deviceId !== device.id) return this.reject(device, e, 'shift.deviceId tidak sama dengan perangkat')
+        if (await this.repo.shiftExists(device.tenantId, p.id)) {
+          await this.repo.recordEntry(this.record(device, e, 'duplicate'))
+          return { id: e.id, status: 'duplicate' }
+        }
+        await this.repo.insertShift(this.record(device, e, 'ok'), {
+          id: p.id,
+          tenantId: device.tenantId,
+          deviceId: device.id,
+          employeeId: p.employeeId,
+          openedAt: new Date(p.openedAt),
+          openingCash: p.openingCash,
+        })
+        return { id: e.id, status: 'ok' }
+      }
+      case 'shift.closed': {
+        const p = e.payload as { id: string; closedAt: string; closingCash: number; expectedCash: number; difference: number }
+        if (p.closingCash - p.expectedCash !== p.difference)
+          return this.reject(device, e, 'difference harus closingCash - expectedCash')
+        const ok = await this.repo.closeShift(this.record(device, e, 'ok'), device.tenantId, p.id, {
+          closedAt: new Date(p.closedAt),
+          closingCash: p.closingCash,
+          expectedCash: p.expectedCash,
+          difference: p.difference,
+        })
+        if (!ok) return this.reject(device, e, 'Shift tidak ditemukan; kirim shift.opened lebih dulu')
+        return { id: e.id, status: 'ok' }
+      }
+      default:
+        return this.reject(device, e, `Tipe entri tidak dikenal: ${String(e.type)}`)
+    }
+  }
+
+  private async applyPaid(device: Device, e: PushEntry, p: PaidOrder): Promise<PushResult> {
+    if (e.entityId !== p.order.id) return this.reject(device, e, 'entityId harus sama dengan order.id')
+    if (await this.repo.orderExists(device.tenantId, p.order.id)) {
+      await this.repo.recordEntry(this.record(device, e, 'duplicate'))
+      return { id: e.id, status: 'duplicate' }
+    }
+    const errors = validatePaidOrder(p, { deviceId: device.id, deviceCode: device.code })
+    if (errors.length > 0) return this.reject(device, e, errors.join('; '))
+    if (await this.repo.orderNumberTaken(device.tenantId, p.order.number))
+      return this.reject(device, e, `Nomor struk ${p.order.number} sudah dipakai order lain`)
+
+    const menuIds = [...new Set(p.items.flatMap((i) => (i.menuItemId ? [i.menuItemId] : [])))]
+    const empIds = p.order.employeeId ? [p.order.employeeId] : []
+    const [menu, emps] = await Promise.all([
+      this.menuItems.findManyByIds(device.tenantId, menuIds),
+      this.employees.findManyByIds(device.tenantId, empIds),
+    ])
+    const flags = detectOrderFlags(p, {
+      receivedAt: this.clock.now(),
+      knownMenuItemIds: new Set(menu.filter((m) => !m.deleted).map((m) => m.id)),
+      knownEmployeeIds: new Set(emps.map((x) => x.id)),
+    })
+    const status: SyncResultStatus = flags.length > 0 ? 'conflict' : 'ok'
+    await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), p, {
+      tenantId: device.tenantId,
+      outletId: device.outletId,
+      flags,
+    })
+    return flags.length > 0 ? { id: e.id, status, flags } : { id: e.id, status }
+  }
+}

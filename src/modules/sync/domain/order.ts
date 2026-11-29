@@ -1,0 +1,127 @@
+import { expectedTotal } from '../../../shared/domain/pricing'
+import type { OrderType, PaymentMethod } from '../../../shared/domain/types'
+
+export interface PaidOrderAddon {
+  addonId: string | null
+  name: string
+  price: number
+  isCustom: boolean
+}
+
+export interface PaidOrderItem {
+  id: string
+  menuItemId: string | null
+  isCustom: boolean
+  name: string
+  categoryName?: string | null
+  unitPrice: number
+  menuPrice: number | null
+  priceChanged: boolean
+  qty: number
+  discount?: number
+  note: string | null
+  addons: PaidOrderAddon[]
+  lineTotal: number
+}
+
+export interface PaidOrderPayment {
+  id: string
+  method: PaymentMethod
+  amount: number
+  received: number | null
+  change: number | null
+  reference: string | null
+}
+
+export interface PaidOrderHeader {
+  id: string
+  number: string
+  deviceId: string
+  shiftId: string | null
+  employeeId: string | null
+  orderType: OrderType
+  table: string | null
+  subtotal: number
+  discount?: number
+  serviceCharge: number
+  tax: number
+  taxIncluded?: boolean
+  rounding: number
+  total: number
+  createdAt: string
+  paidAt: string
+}
+
+export interface PaidOrder {
+  order: PaidOrderHeader
+  items: PaidOrderItem[]
+  payments: PaidOrderPayment[]
+}
+
+/** Selisih jam perangkat ke depan yang masih ditoleransi. */
+export const CLOCK_SKEW_TOLERANCE_MS = 10 * 60 * 1000
+
+/**
+ * Validasi hitungan order paid. Mengembalikan daftar pelanggaran;
+ * kosong berarti valid. Pelanggaran = entri ditolak (rejected).
+ */
+export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceCode: string }): string[] => {
+  const errors: string[] = []
+  const o = p.order
+
+  if (o.deviceId !== ctx.deviceId) errors.push('order.deviceId tidak sama dengan perangkat pengirim')
+  if (!o.number.startsWith(`${ctx.deviceCode}-`))
+    errors.push(`nomor struk harus diawali kode perangkat ${ctx.deviceCode}-`)
+  if (p.items.length === 0) errors.push('order tanpa item')
+  if (p.payments.length === 0) errors.push('order tanpa pembayaran')
+
+  const itemIds = new Set<string>()
+  for (const [i, it] of p.items.entries()) {
+    const at = `items[${i}]`
+    if (itemIds.has(it.id)) errors.push(`${at}.id duplikat`)
+    itemIds.add(it.id)
+    if (it.isCustom && it.menuItemId !== null) errors.push(`${at}: item custom tidak boleh punya menuItemId`)
+    if (!it.isCustom && it.menuItemId === null) errors.push(`${at}: item menu wajib punya menuItemId`)
+    if (it.priceChanged && it.menuPrice === null)
+      errors.push(`${at}: priceChanged=true wajib menyertakan menuPrice (harga asli)`)
+    if (it.priceChanged && it.menuPrice === it.unitPrice)
+      errors.push(`${at}: priceChanged=true tetapi unitPrice sama dengan menuPrice`)
+    const addonSum = it.addons.reduce((s, a) => s + a.price, 0)
+    const expected = (it.unitPrice + addonSum) * it.qty - (it.discount ?? 0)
+    if (expected !== it.lineTotal) errors.push(`${at}.lineTotal ${it.lineTotal} != ${expected}`)
+    if (expected < 0) errors.push(`${at}: lineTotal negatif`)
+  }
+
+  const subtotal = p.items.reduce((s, it) => s + it.lineTotal, 0) - (o.discount ?? 0)
+  if (subtotal !== o.subtotal) errors.push(`order.subtotal ${o.subtotal} != ${subtotal}`)
+  const total = expectedTotal(o)
+  if (total !== o.total) errors.push(`order.total ${o.total} != ${total}`)
+  if (o.total < 0) errors.push('order.total negatif')
+
+  const paid = p.payments.reduce((s, x) => s + x.amount, 0)
+  if (paid !== o.total) errors.push(`jumlah pembayaran ${paid} != total ${o.total}`)
+  for (const [i, pay] of p.payments.entries()) {
+    if (pay.method === 'cash' && pay.received !== null && pay.change !== null) {
+      if (pay.received - pay.amount !== pay.change)
+        errors.push(`payments[${i}].change ${pay.change} != ${pay.received - pay.amount}`)
+    }
+  }
+
+  if (Number.isNaN(Date.parse(o.createdAt)) || Number.isNaN(Date.parse(o.paidAt)))
+    errors.push('createdAt/paidAt bukan waktu ISO')
+  return errors
+}
+
+/** Penanda konflik (diterima tetapi perlu ditinjau). */
+export const detectOrderFlags = (
+  p: PaidOrder,
+  ctx: { receivedAt: Date; knownMenuItemIds: Set<string>; knownEmployeeIds: Set<string> },
+): string[] => {
+  const flags = new Set<string>()
+  if (Date.parse(p.order.createdAt) - ctx.receivedAt.getTime() > CLOCK_SKEW_TOLERANCE_MS) flags.add('clock_skew')
+  for (const it of p.items) {
+    if (it.menuItemId && !ctx.knownMenuItemIds.has(it.menuItemId)) flags.add('menu_item_missing')
+  }
+  if (p.order.employeeId && !ctx.knownEmployeeIds.has(p.order.employeeId)) flags.add('unknown_employee')
+  return [...flags]
+}

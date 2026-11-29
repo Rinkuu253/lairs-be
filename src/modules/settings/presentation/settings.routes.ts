@@ -1,0 +1,47 @@
+import { Elysia, t } from 'elysia'
+import type { authPlugin } from '../../../presentation/http/plugins/auth'
+import { Envelope, ok } from '../../../presentation/http/response'
+import type { SettingsService } from '../application/settings.service'
+
+const Text = (max: number) => t.String({ maxLength: max })
+const Pct = t.Number({ minimum: 0, maximum: 100 })
+
+export const ReceiptSettings = t.Object({
+  logoUrl: t.Nullable(t.String({ maxLength: 500 })),
+  printLogo: t.Boolean(),
+  name: Text(100),
+  address: Text(300),
+  contact: Text(100),
+  npwp: Text(30),
+  header: Text(300),
+  footer: Text(300),
+  serviceOn: t.Boolean(),
+  servicePct: Pct,
+  taxOn: t.Boolean(),
+  taxType: t.Union([t.Literal('PB1'), t.Literal('PPN')]),
+  taxPct: Pct,
+  priceIncludesTax: t.Boolean(),
+  roundTo100: t.Boolean(),
+  showCashier: t.Boolean(),
+  showOrderType: t.Boolean(),
+  showAddons: t.Boolean(),
+})
+
+export const settingsRoutes = (auth: ReturnType<typeof authPlugin>, svc: SettingsService) =>
+  new Elysia({ prefix: '/settings', tags: ['Pengaturan struk'] })
+    .use(auth)
+    .get('/receipt', async ({ owner }) => ok(await svc.getReceipt(owner.tenantId)), {
+      owner: true,
+      response: { 200: Envelope(ReceiptSettings) },
+    })
+    .put('/receipt', async ({ owner, body }) => ok(await svc.putReceipt(owner.tenantId, body)), {
+      owner: true,
+      body: ReceiptSettings,
+      response: { 200: Envelope(ReceiptSettings) },
+    })
+    .post('/receipt/logo', async ({ owner, body }) => ok(await svc.uploadLogo(owner.tenantId, body.file)), {
+      owner: true,
+      body: t.Object({ file: t.File() }),
+      response: { 200: Envelope(t.Object({ logoUrl: t.String() })) },
+      detail: { summary: 'Unggah logo struk (multipart, field "file", PNG/JPEG/WebP maks 512 KB)' },
+    })

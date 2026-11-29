@@ -1,0 +1,27 @@
+export type Rupiah = number
+
+export type EmployeeRole = 'kasir' | 'supervisor' | 'pemilik'
+export const EMPLOYEE_ROLES: EmployeeRole[] = ['kasir', 'supervisor', 'pemilik']
+
+export type PaymentMethod = 'cash' | 'qris' | 'edc'
+export const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'qris', 'edc']
+
+export type OrderType = 'dine_in' | 'take_away' | 'online'
+export const ORDER_TYPES: OrderType[] = ['dine_in', 'take_away', 'online']
+
+export type SyncEntryType =
+  | 'order.paid'
+  | 'order.voided'
+  | 'order.refunded'
+  | 'shift.opened'
+  | 'shift.closed'
+
+export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
+  'order.paid',
+  'order.voided',
+  'order.refunded',
+  'shift.opened',
+  'shift.closed',
+]
+
+export type SyncResultStatus = 'ok' | 'duplicate' | 'conflict' | 'rejected'
