@@ -128,6 +128,8 @@ export const menuItems = pgTable(
     categoryId: uuid('category_id').references(() => categories.id),
     name: text('name').notNull(),
     price: integer('price').notNull(),
+    /** Harga khusus pesanan ojol (GoFood/GrabFood/ShopeeFood); null = sama dengan price. */
+    onlinePrice: integer('online_price'),
     available: boolean('available').notNull().default(true),
     addons: jsonb('addons').$type<MenuAddon[]>().notNull().default([]),
     deleted: boolean('deleted').notNull().default(false),
@@ -175,6 +177,8 @@ export const orders = pgTable(
     employeeId: uuid('employee_id'),
     number: text('number').notNull(),
     orderType: text('order_type').notNull(),
+    /** Kanal ojol: gofood | grabfood | shopeefood; null untuk pesanan langsung. */
+    channel: text('channel'),
     tableName: text('table_name'),
     subtotal: integer('subtotal').notNull(),
     discount: integer('discount').notNull().default(0),
@@ -237,7 +241,7 @@ export const payments = pgTable(
       .notNull()
       .references(() => orders.id),
     tenantId: uuid('tenant_id').notNull(),
-    method: text('method').notNull(), // cash | qris | edc (dicatat manual)
+    method: text('method').notNull(), // cash | qris | edc | ojol (dicatat manual)
     amount: integer('amount').notNull(),
     received: integer('received'),
     change: integer('change'),

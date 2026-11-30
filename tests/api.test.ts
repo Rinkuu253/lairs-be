@@ -178,6 +178,10 @@ describe('perangkat dan sinkronisasi', () => {
 
     const dupCode = await h.call('POST', '/api/v1/devices', { token: s.token, body: { name: 'x', code: 'KSR1' } })
     expect(dupCode.status).toBe(409)
+    // satu perangkat kasir per outlet
+    const second = await h.call('POST', '/api/v1/devices', { token: s.token, body: { name: 'Kasir 2', code: 'KSR2' } })
+    expect(second.status).toBe(409)
+    expect(second.json.error.code).toBe('DEVICE_LIMIT_REACHED')
 
     const ownerTokenOnDevice = await h.call('GET', '/api/v1/sync/pull', { token: s.token })
     expect(ownerTokenOnDevice.status).toBe(401)
@@ -385,6 +389,38 @@ describe('dashboard dan transaksi', () => {
     expect(detail.json.data.order.employeeName).toBe('Rina')
     const custom = detail.json.data.items.find((i: any) => i.isCustom)
     expect(custom).toMatchObject({ menuItemId: null, categoryName: 'Custom', name: 'Teh tarik less sugar' })
+  })
+
+  test('pesanan ojol: kanal, harga ojol, metode ojol, omzet tanpa pajak', async () => {
+    const upd = await h.call('PATCH', `/api/v1/menu-items/${s.latte.id}`, { token: s.token, body: { onlinePrice: 26000 } })
+    expect(upd.json.data.onlinePrice).toBe(26000)
+
+    const paidAt = '2026-11-27T05:00:00.000Z'
+    const item = { ...menuLine(s.latte, 2, { unitPrice: 26000 }), menuPrice: 26000 }
+    const e = paidOrder({ number: 'KSR1-20261127-0001', items: [item], paidAt, method: 'cash' })
+    const o = e.payload.order as any
+    o.orderType = 'online'
+    o.channel = 'gofood'
+    o.table = null
+    o.tax = 5200 // PB1 10% dari 52000
+    o.total = 57200
+    e.payload.payments = [{ id: uuid(), method: 'ojol', amount: 57200, received: null, change: null, reference: 'GF-123' }] as any
+
+    const noChannel = structuredClone(e)
+    noChannel.id = uuid()
+    ;(noChannel.payload.order as any).channel = null
+    const ojolDineIn = paidOrder({ number: 'KSR1-20261127-0002', items: [menuLine(s.latte, 1)], paidAt })
+    ojolDineIn.payload.payments[0] = { id: uuid(), method: 'ojol', amount: 22000, received: null, change: null, reference: null } as any
+
+    const r = await h.call('POST', '/api/v1/sync/push', { device: s.deviceToken, body: { entries: [noChannel, ojolDineIn, e] } })
+    expect(r.json.data.results.map((x: any) => x.status)).toEqual(['rejected', 'rejected', 'ok'])
+    expect(r.json.data.results[0].reason).toContain('channel')
+    expect(r.json.data.results[1].reason).toContain('ojol')
+
+    const d = (await h.call('GET', '/api/v1/dashboard/summary?from=2026-11-27&to=2026-11-27', { token: s.token })).json.data
+    expect(d.omzet).toBe(52000) // tanpa pajak
+    expect(d.channels).toEqual([{ channel: 'gofood', amount: 52000, count: 1 }])
+    expect(d.payments).toEqual([{ method: 'ojol', amount: 57200, count: 1 }])
   })
 
   test('rentang tidak valid', async () => {

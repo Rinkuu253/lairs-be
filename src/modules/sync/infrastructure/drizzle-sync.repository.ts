@@ -59,6 +59,7 @@ export class DrizzleSyncRepository implements SyncRepository {
         employeeId: o.employeeId,
         number: o.number,
         orderType: o.orderType,
+        channel: o.channel ?? null,
         tableName: o.table,
         subtotal: o.subtotal,
         discount: o.discount ?? 0,

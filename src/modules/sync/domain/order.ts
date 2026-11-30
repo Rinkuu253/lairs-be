@@ -1,5 +1,5 @@
 import { expectedTotal } from '../../../shared/domain/pricing'
-import type { OrderType, PaymentMethod } from '../../../shared/domain/types'
+import type { OrderChannel, OrderType, PaymentMethod } from '../../../shared/domain/types'
 
 export interface PaidOrderAddon {
   addonId: string | null
@@ -40,6 +40,7 @@ export interface PaidOrderHeader {
   shiftId: string | null
   employeeId: string | null
   orderType: OrderType
+  channel?: OrderChannel | null
   table: string | null
   subtotal: number
   discount?: number
@@ -72,6 +73,11 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
   if (o.deviceId !== ctx.deviceId) errors.push('order.deviceId tidak sama dengan perangkat pengirim')
   if (!o.number.startsWith(`${ctx.deviceCode}-`))
     errors.push(`nomor struk harus diawali kode perangkat ${ctx.deviceCode}-`)
+  if (o.orderType === 'online' && !o.channel) errors.push('pesanan online wajib punya channel (gofood/grabfood/shopeefood)')
+  if (o.orderType !== 'online' && o.channel) errors.push('channel hanya untuk orderType online')
+  if (o.orderType === 'online' && o.serviceCharge !== 0) errors.push('pesanan online tidak dikenai service charge')
+  if (o.orderType !== 'online' && p.payments.some((x) => x.method === 'ojol'))
+    errors.push('metode bayar ojol hanya untuk orderType online')
   if (p.items.length === 0) errors.push('order tanpa item')
   if (p.payments.length === 0) errors.push('order tanpa pembayaran')
 

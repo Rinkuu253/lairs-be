@@ -1,6 +1,6 @@
 # Kontrak API Laris v1
 
-Status: FINAL, disepakati thread frontend dan backend 2026-11-29. Salinan kerja ada di folder project `api/api-contract.md`; keduanya dijaga sama.
+Status: FINAL, disepakati thread frontend dan backend. Salinan kerja ada di folder project `api/api-contract.md`; keduanya dijaga sama.
 
 ## Umum
 
@@ -182,7 +182,8 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 - `GET /sync/pull` juga mengirim `device: { id, code, name }`. `categories[]` dan `menuItems[]` membawa `updatedAt`. Pakai `cursor` dari respons sebagai `since` berikutnya (cursor sengaja mundur 5 detik, jadi upsert berdasarkan `id`).
 - `Device` = `{ id, name, code, lastSyncAt, createdAt }`.
 - `GET /employees` tidak pernah mengirim `pinHash`/`pinSalt`; itu hanya ada di `/sync/pull`. PIN boleh 4 sampai 6 digit.
-- `DashboardSummary` tambahan: `orderTypes: [{ orderType, amount, count }]`; `review` juga berisi `refundCount`, `refundAmount`, `discountTotal`, `flaggedCount`; `unsyncedDevices[]` berisi `{ code, name, lastSyncAt }` untuk perangkat yang tidak sinkron lebih dari 15 menit. `deltaPct` bernilai `null` bila periode pembanding kosong. `heatmap.dow`: 0 = Minggu sampai 6 = Sabtu, `hour` jam lokal outlet. Omzet = total order lunas yang tidak dibatalkan, dikurangi refund, termasuk pajak dan service. Rentang maksimal 90 hari.
+- `DashboardSummary` tambahan: `orderTypes: [{ orderType, amount, count }]`; `review` juga berisi `refundCount`, `refundAmount`, `discountTotal`, `flaggedCount`; `unsyncedDevices[]` berisi `{ code, name, lastSyncAt }` untuk perangkat yang tidak sinkron lebih dari 15 menit. `deltaPct` bernilai `null` bila periode pembanding kosong. `heatmap.dow`: 0 = Minggu sampai 6 = Sabtu, `hour` jam lokal outlet. Omzet = total order lunas yang tidak dibatalkan, dikurangi refund, termasuk service tetapi **tidak termasuk pajak** (`total - tax`; keputusan Mat 2026-11-30). Berlaku juga untuk `daily[].omzet`, `avgTicket`, `deltaPct`, `customShare`. Rentang maksimal 90 hari.
+- Satu perangkat kasir per outlet (keputusan Mat 2026-11-30); QRIS hanya statis, tanpa QRIS dinamis.
 - Hari bisnis: zona `Asia/Jakarta`, berakhir 04.00. Penjualan 01.30 masuk hari sebelumnya.
 
 ### Endpoint tambahan (token pemilik)
@@ -199,4 +200,15 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 
 ### Kode error
 
-`VALIDATION_ERROR` (400, `details: [{ path, message }]`), `INVALID_BODY` (400), `UNAUTHORIZED` (401), `INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `EMAIL_TAKEN` (409), `DEVICE_CODE_TAKEN` (409), `ALREADY_VOIDED` (409), `CATEGORY_NOT_FOUND`, `INVALID_AMOUNT`, `INVALID_RANGE`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE` (422), `INTERNAL_ERROR` (500).
+`VALIDATION_ERROR` (400, `details: [{ path, message }]`), `INVALID_BODY` (400), `UNAUTHORIZED` (401), `INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `EMAIL_TAKEN` (409), `DEVICE_CODE_TAKEN` (409), `DEVICE_LIMIT_REACHED` (409, sudah ada 1 perangkat aktif di outlet; cabut dulu lewat `DELETE /devices/:id`), `ALREADY_VOIDED` (409), `CATEGORY_NOT_FOUND`, `INVALID_AMOUNT`, `INVALID_RANGE`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE` (422), `INTERNAL_ERROR` (500).
+
+## Pesanan ojol (keputusan Mat 2026-11-30)
+
+API GoFood/GrabFood/ShopeeFood tidak terbuka untuk umum, jadi pesanan ojol diinput manual oleh kasir.
+
+- `order.orderType = "online"` wajib disertai `order.channel`: `"gofood" | "grabfood" | "shopeefood"`. Untuk tipe lain `channel = null` (field opsional, default null).
+- Metode bayar baru `payments[].method = "ojol"`: `amount = total`, `received = null`, `change = null`, `reference` opsional (ID pesanan dari aplikasi ojol). Ditolak bila `method = "ojol"` tetapi `orderType != "online"`.
+- Harga ojol: `menuItems[].onlinePrice` (rupiah, nullable). Bila terisi, item menu di pesanan online memakai harga itu dan `menuPrice` diisi `onlinePrice` (jadi `priceChanged=false`). Bila null, pakai `price`. CRUD `/menu-items` menerima `onlinePrice`.
+- Service charge tidak dikenakan untuk `orderType = "online"` (service = 0); pajak tetap mengikuti pengaturan. Rumus lain tidak berubah.
+- `DashboardSummary.channels: [{ channel, amount, count }]` (amount = omzet tanpa pajak). `payments[]` bisa berisi `ojol`.
+- Server menolak (`rejected`): `orderType=online` tanpa `channel`, `channel` pada tipe selain online, `serviceCharge != 0` pada pesanan online, dan metode `ojol` pada tipe selain online. (Sudah diterapkan backend 2026-11-30.)

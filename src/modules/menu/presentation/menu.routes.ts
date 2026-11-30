@@ -19,6 +19,7 @@ export const MenuItem = t.Object({
   categoryId: t.Nullable(t.String()),
   name: t.String(),
   price: t.Integer(),
+  onlinePrice: t.Nullable(t.Integer()),
   available: t.Boolean(),
   addons: t.Array(Addon),
   deleted: t.Boolean(),
@@ -33,6 +34,7 @@ const MenuItemBody = {
   categoryId: t.Nullable(t.String({ format: 'uuid' })),
   name: t.String({ minLength: 1, maxLength: 100 }),
   price: Rupiah,
+  onlinePrice: t.Optional(t.Nullable(t.Integer({ minimum: 0, description: 'Harga untuk pesanan ojol; null = sama dengan price' }))),
   available: t.Optional(t.Boolean()),
   addons: t.Optional(t.Array(AddonInput, { maxItems: 50 })),
 }

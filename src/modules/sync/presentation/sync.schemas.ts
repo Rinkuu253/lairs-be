@@ -15,6 +15,7 @@ export const PaidOrderPayload = t.Object({
     shiftId: Nullable(Uuid),
     employeeId: Nullable(Uuid),
     orderType: t.Union([t.Literal('dine_in'), t.Literal('take_away'), t.Literal('online')]),
+    channel: t.Optional(Nullable(t.Union([t.Literal('gofood'), t.Literal('grabfood'), t.Literal('shopeefood')]))),
     table: Nullable(t.String({ maxLength: 30 })),
     subtotal: Rupiah,
     discount: t.Optional(NonNeg),
@@ -55,7 +56,7 @@ export const PaidOrderPayload = t.Object({
   payments: t.Array(
     t.Object({
       id: Uuid,
-      method: t.Union([t.Literal('cash'), t.Literal('qris'), t.Literal('edc')]),
+      method: t.Union([t.Literal('cash'), t.Literal('qris'), t.Literal('edc'), t.Literal('ojol')]),
       amount: NonNeg,
       received: Nullable(NonNeg),
       change: Nullable(NonNeg),

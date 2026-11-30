@@ -9,6 +9,7 @@ export interface DashboardSummary {
   topItems: { name: string; qty: number; omzet: number; isCustom: boolean }[]
   heatmap: { dow: number; hour: number; count: number }[]
   payments: { method: string; amount: number; count: number }[]
+  channels: { channel: string; amount: number; count: number }[]
   orderTypes: { orderType: string; amount: number; count: number }[]
   review: {
     customCount: number

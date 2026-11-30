@@ -26,7 +26,7 @@ export class DashboardService {
     // pembanding: rentang yang sama, satu minggu sebelumnya
     const prev: DashboardRange = { ...r, from: shiftDate(from, -7), to: shiftDate(to, -7) }
 
-    const [totals, prevTotals, daily, topItems, hourly, payments, orderTypes, custom, events, stale] =
+    const [totals, prevTotals, daily, topItems, hourly, payments, orderTypes, channels, custom, events, stale] =
       await Promise.all([
         this.q.totals(r),
         this.q.totals(prev),
@@ -35,19 +35,19 @@ export class DashboardService {
         this.q.hourly(r),
         this.q.payments(r),
         this.q.orderTypes(r),
+        this.q.channels(r),
         this.q.custom(r),
         this.q.events(r),
         this.q.staleDevices(tenantId, new Date(this.clock.now().getTime() - STALE_DEVICE_MS)),
       ])
 
     const weekdays = countWeekdays(from, to)
-    const gross = totals.omzet + events.refundAmount
     return {
       omzet: totals.omzet,
       trxCount: totals.trxCount,
       avgTicket: totals.trxCount > 0 ? Math.round(totals.omzet / totals.trxCount) : 0,
       customAmount: custom.customAmount,
-      customShare: gross > 0 ? Math.round((custom.customAmount / gross) * 1000) / 1000 : 0,
+      customShare: totals.subtotal > 0 ? Math.round((custom.customAmount / totals.subtotal) * 1000) / 1000 : 0,
       deltaPct:
         prevTotals.omzet > 0 ? Math.round(((totals.omzet - prevTotals.omzet) / prevTotals.omzet) * 1000) / 1000 : null,
       daily: fillDays(from, to, daily),
@@ -58,6 +58,7 @@ export class DashboardService {
       })),
       payments,
       orderTypes,
+      channels,
       review: {
         ...custom,
         ...events,

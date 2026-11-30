@@ -8,12 +8,17 @@ export interface DashboardRange {
 }
 
 export interface DashboardQueries {
-  /** Omzet bersih (tanpa order batal, dikurangi refund), jumlah transaksi, diskon. */
-  totals(r: DashboardRange): Promise<{ omzet: number; trxCount: number; discountTotal: number; flaggedCount: number }>
+  /**
+   * Omzet bersih: tanpa pajak, tanpa order batal, dikurangi refund (bagian tanpa pajak).
+   * `subtotal` = jumlah subtotal item, dasar porsi penjualan custom.
+   */
+  totals(r: DashboardRange): Promise<{ omzet: number; subtotal: number; trxCount: number; discountTotal: number; flaggedCount: number }>
   daily(r: DashboardRange): Promise<{ date: string; omzet: number }[]>
   topItems(r: DashboardRange, limit: number): Promise<{ name: string; qty: number; omzet: number; isCustom: boolean }[]>
   hourly(r: DashboardRange): Promise<{ dow: number; hour: number; count: number }[]>
   payments(r: DashboardRange): Promise<{ method: string; amount: number; count: number }[]>
+  /** Omzet per kanal ojol (hanya pesanan dengan channel). */
+  channels(r: DashboardRange): Promise<{ channel: string; amount: number; count: number }[]>
   orderTypes(r: DashboardRange): Promise<{ orderType: string; amount: number; count: number }[]>
   custom(r: DashboardRange): Promise<{
     customCount: number

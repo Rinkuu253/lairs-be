@@ -8,6 +8,13 @@
       "when": 1795963581302,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796032809126,
+      "tag": "0001_ojol_channel",
+      "breakpoints": true
     }
   ]
 }

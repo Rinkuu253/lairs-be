@@ -11,10 +11,17 @@ import type { DashboardQueries, DashboardRange } from '../application/ports'
 export class SqlDashboardQueries implements DashboardQueries {
   constructor(private readonly db: Database) {}
 
-  /** Order lunas dalam rentang yang tidak dibatalkan. */
+  /**
+   * Order lunas dalam rentang yang tidak dibatalkan, dengan `net` = omzet order
+   * tanpa pajak (keputusan Mat: omzet tidak termasuk pajak; service charge tetap
+   * dihitung) dan refund yang sudah dikonversi ke nilai tanpa pajak secara proporsional.
+   */
   private validOrders(r: DashboardRange): SQL {
     const { start, end } = businessRange(r.from, r.to, r.ctx)
-    return sql`select o.* from orders o
+    return sql`select o.*,
+        (o.total - o.tax) - coalesce((select round(sum(e.amount)::numeric * (o.total - o.tax) / nullif(o.total, 0))
+           from order_events e where e.order_id = o.id and e.type = 'refund'), 0)::int as net
+      from orders o
       where o.tenant_id = ${r.tenantId} and o.paid_at >= ${start} and o.paid_at < ${end}
         and not exists (select 1 from order_events e where e.order_id = o.id and e.type = 'void')`
   }
@@ -24,11 +31,11 @@ export class SqlDashboardQueries implements DashboardQueries {
   }
 
   async totals(r: DashboardRange) {
-    const [row] = await this.rows<{ omzet: number; trx_count: number; discount_total: number; flagged: number }>(sql`
+    const [row] = await this.rows<{ omzet: number; subtotal: number; trx_count: number; discount_total: number; flagged: number }>(sql`
       with v as (${this.validOrders(r)})
       select
-        (coalesce(sum(v.total), 0) - coalesce((select sum(e.amount) from order_events e
-           where e.type = 'refund' and e.order_id in (select id from v)), 0))::int as omzet,
+        coalesce(sum(v.net), 0)::int as omzet,
+        coalesce(sum(v.subtotal), 0)::int as subtotal,
         count(*)::int as trx_count,
         (coalesce(sum(v.discount), 0) + coalesce((select sum(i.discount) from order_items i
            where i.order_id in (select id from v)), 0))::int as discount_total,
@@ -36,6 +43,7 @@ export class SqlDashboardQueries implements DashboardQueries {
       from v`)
     return {
       omzet: row?.omzet ?? 0,
+      subtotal: row?.subtotal ?? 0,
       trxCount: row?.trx_count ?? 0,
       discountTotal: row?.discount_total ?? 0,
       flaggedCount: row?.flagged ?? 0,
@@ -47,8 +55,7 @@ export class SqlDashboardQueries implements DashboardQueries {
     const rows = await this.rows<{ date: string; omzet: number }>(sql`
       with v as (${this.validOrders(r)})
       select to_char(${day}, 'YYYY-MM-DD') as date,
-        (sum(v.total) - coalesce(sum((select sum(e.amount) from order_events e
-           where e.order_id = v.id and e.type = 'refund')), 0))::int as omzet
+        sum(v.net)::int as omzet
       from v group by 1 order by 1`)
     return rows
   }
@@ -85,10 +92,17 @@ export class SqlDashboardQueries implements DashboardQueries {
       group by p.method order by amount desc`)
   }
 
+  async channels(r: DashboardRange) {
+    return this.rows<{ channel: string; amount: number; count: number }>(sql`
+      with v as (${this.validOrders(r)})
+      select v.channel, sum(v.net)::int as amount, count(*)::int as count
+      from v where v.channel is not null group by 1 order by amount desc`)
+  }
+
   async orderTypes(r: DashboardRange) {
     return this.rows<{ orderType: string; amount: number; count: number }>(sql`
       with v as (${this.validOrders(r)})
-      select v.order_type as "orderType", sum(v.total)::int as amount, count(*)::int as count
+      select v.order_type as "orderType", sum(v.net)::int as amount, count(*)::int as count
       from v group by 1 order by amount desc`)
   }
 

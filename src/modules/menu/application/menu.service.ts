@@ -9,6 +9,7 @@ export interface MenuItemInput {
   categoryId: string | null
   name: string
   price: number
+  onlinePrice?: number | null
   available?: boolean
   addons?: AddonInput[]
 }
@@ -64,6 +65,7 @@ export class MenuService {
       categoryId: input.categoryId,
       name: input.name.trim(),
       price: input.price,
+      onlinePrice: input.onlinePrice ?? null,
       available: input.available ?? true,
       addons: this.normalizeAddons(input.addons ?? []),
       deleted: false,

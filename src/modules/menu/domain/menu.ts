@@ -19,6 +19,7 @@ export interface MenuItem {
   categoryId: string | null
   name: string
   price: number
+  onlinePrice: number | null
   available: boolean
   addons: Addon[]
   deleted: boolean
@@ -38,6 +39,7 @@ export const toPublicMenuItem = (m: MenuItem) => ({
   categoryId: m.categoryId,
   name: m.name,
   price: m.price,
+  onlinePrice: m.onlinePrice,
   available: m.available,
   addons: m.addons,
   deleted: m.deleted,
