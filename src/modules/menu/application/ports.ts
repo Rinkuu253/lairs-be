@@ -10,6 +10,8 @@ export interface CategoryRepository {
 
 export interface MenuItemRepository {
   list(tenantId: string): Promise<MenuItem[]>
+  /** Ada item menu hidup di kategori ini? */
+  existsInCategory(tenantId: string, categoryId: string): Promise<boolean>
   findManyByIds(tenantId: string, ids: string[]): Promise<MenuItem[]>
   changedSince(tenantId: string, since: Date | null): Promise<MenuItem[]>
   insert(m: MenuItem): Promise<MenuItem>

@@ -10,6 +10,7 @@ import { employeesRoutes } from './modules/employees/presentation/employees.rout
 import { menuRoutes } from './modules/menu/presentation/menu.routes'
 import { ordersRoutes } from './modules/orders/presentation/orders.routes'
 import { settingsRoutes } from './modules/settings/presentation/settings.routes'
+import { tablesRoutes } from './modules/tables/presentation/tables.routes'
 import { syncRoutes } from './modules/sync/presentation/sync.routes'
 import { authPlugin } from './presentation/http/plugins/auth'
 import { errorHandler } from './presentation/http/plugins/error-handler'
@@ -22,6 +23,7 @@ export const buildApp = (c: Container) => {
     .use(devicesRoutes(auth, c.devices))
     .use(employeesRoutes(auth, c.employees))
     .use(menuRoutes(auth, c.menu))
+    .use(tablesRoutes(auth, c.tables))
     .use(settingsRoutes(auth, c.settings))
     .use(syncRoutes(auth, c.sync, c.devices))
     .use(ordersRoutes(auth, c.orders))

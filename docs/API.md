@@ -212,3 +212,53 @@ API GoFood/GrabFood/ShopeeFood tidak terbuka untuk umum, jadi pesanan ojol diinp
 - Service charge tidak dikenakan untuk `orderType = "online"` (service = 0); pajak tetap mengikuti pengaturan. Rumus lain tidak berubah.
 - `DashboardSummary.channels: [{ channel, amount, count }]` (amount = omzet tanpa pajak). `payments[]` bisa berisi `ojol`.
 - Server menolak (`rejected`): `orderType=online` tanpa `channel`, `channel` pada tipe selain online, `serviceCharge != 0` pada pesanan online, dan metode `ojol` pada tipe selain online. (Sudah diterapkan backend 2026-11-30.)
+
+## Master data lanjutan (2026-12-01)
+
+Semua endpoint di bawah memakai token pemilik. Teks error dalam Bahasa Indonesia; frontend menerjemahkan lewat `code`.
+
+### Meja
+
+| Method | Path | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/tables` | | `DiningTable[]` (yang belum dihapus, urut `sort`, lalu `name`) |
+| POST | `/tables` | `{ name, area?, sort?, active? }` | `DiningTable` (201) |
+| PATCH | `/tables/:id` | `{ name?, area?, sort?, active? }` | `DiningTable` |
+| DELETE | `/tables/:id` | | `{ ok: true }` (soft delete) |
+
+`DiningTable = { id, name, area: string | null, sort, active, deleted, updatedAt }`.
+
+- `name` 1 sampai 20 karakter, unik per tenant tanpa beda huruf besar di antara meja yang belum dihapus (`409 TABLE_NAME_TAKEN`). `area` opsional maks 30 karakter (mis. Indoor, Teras); string kosong disimpan `null`.
+- `sort` kosong saat tambah = paling akhir.
+- `active=false`: meja tidak muncul di pilihan kasir tetapi tetap ada di dashboard.
+- Kasir memilih meja saat pesanan "Makan di sini"; nama meja disalin ke `order.table` (string, tidak berubah walau meja diganti nama). Bila belum ada meja, kasir boleh mengetik nomor meja bebas.
+
+### Pengaturan pembayaran
+
+| Method | Path | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/settings/payment` | | `PaymentSettings` |
+| PUT | `/settings/payment` | `PaymentSettings` | `PaymentSettings` (sudah dirapikan) |
+
+```json
+{ "qrisOn": true, "qrisLabel": "Kopi Mat", "edcOn": true, "edcBanks": ["BCA", "Mandiri"],
+  "ojolOn": true, "channels": { "gofood": true, "grabfood": false, "shopeefood": true } }
+```
+
+- Tunai selalu aktif. Belum pernah disimpan = nilai bawaan: semua metode dan kanal aktif, `qrisLabel` kosong, `edcBanks` kosong.
+- `qrisLabel` maks 60 karakter (nama merchant QRIS statis). `edcBanks` maks 10, tiap nama maks 30; server membuang spasi, nama kosong, dan duplikat.
+- `ojolOn=false` atau semua kanal mati: tipe pesanan "Ojek online" disembunyikan di kasir.
+- Kasir yang memilih bank EDC mengisi `payments[].reference` dengan `"<bank> <kode approval>"` (maks 40 karakter).
+- Pengaturan ini hanya mengatur tampilan kasir. `/sync/push` tidak menolak order dengan metode atau kanal yang kini dimatikan, karena order offline bisa dibuat sebelum pengaturan berubah.
+
+### Tambahan `/sync/pull`
+
+- `tables: DiningTable[]`, perubahan sejak `since` (yang dihapus dikirim dengan `deleted: true`).
+- `paymentSettings: PaymentSettings`, selalu dikirim penuh.
+
+### Perubahan perilaku
+
+- `DELETE /categories/:id` ditolak `409 CATEGORY_IN_USE` bila kategori masih punya menu yang belum dihapus.
+- Kode error baru: `TABLE_NAME_TAKEN` (409), `CATEGORY_IN_USE` (409).
+- Karyawan tidak dihapus, hanya dinonaktifkan (`PATCH /employees/:id { active: false }`), supaya riwayat transaksi tetap menunjuk ke orangnya. Nama dan peran bisa diubah lewat endpoint yang sama.
+- Perangkat: `GET /devices` dan `DELETE /devices/:id` dipakai halaman Perangkat di dashboard.

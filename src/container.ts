@@ -22,6 +22,9 @@ import { OrdersService } from './modules/orders/application/orders.service'
 import { DrizzleOrderQueryRepository } from './modules/orders/infrastructure/drizzle-order-query.repository'
 import { SettingsService } from './modules/settings/application/settings.service'
 import { DrizzleReceiptSettingsRepository } from './modules/settings/infrastructure/drizzle-receipt-settings.repository'
+import { DrizzlePaymentSettingsRepository } from './modules/settings/infrastructure/drizzle-payment-settings.repository'
+import { TablesService } from './modules/tables/application/tables.service'
+import { DrizzleTableRepository } from './modules/tables/infrastructure/drizzle-table.repository'
 import { SyncService } from './modules/sync/application/sync.service'
 import { DrizzleSyncRepository } from './modules/sync/infrastructure/drizzle-sync.repository'
 import type { Clock } from './shared/application/ports'
@@ -40,6 +43,8 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const menuItemRepo = new DrizzleMenuItemRepository(db)
   const receiptRepo = new DrizzleReceiptSettingsRepository(db)
   const syncRepo = new DrizzleSyncRepository(db)
+  const tableRepo = new DrizzleTableRepository(db)
+  const paymentRepo = new DrizzlePaymentSettingsRepository(db)
 
   return {
     config,
@@ -61,8 +66,10 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
       new LocalFileStorage(config.uploadDir, config.publicBaseUrl),
       ids,
       clock,
+      paymentRepo,
     ),
-    sync: new SyncService(syncRepo, authRepo, employeeRepo, categoryRepo, menuItemRepo, receiptRepo, clock),
+    tables: new TablesService(tableRepo, ids, clock),
+    sync: new SyncService(syncRepo, authRepo, employeeRepo, categoryRepo, menuItemRepo, receiptRepo, clock, tableRepo, paymentRepo),
     orders: new OrdersService(new DrizzleOrderQueryRepository(db), authRepo, syncRepo, employeeRepo, ids, clock),
     dashboard: new DashboardService(new SqlDashboardQueries(db), authRepo, clock),
   }

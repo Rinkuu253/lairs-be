@@ -6,7 +6,10 @@ import type { EmployeeRepository } from '../../employees/application/ports'
 import { toDeviceEmployee } from '../../employees/domain/employee'
 import type { CategoryRepository, MenuItemRepository } from '../../menu/application/ports'
 import { toPublicCategory, toPublicMenuItem } from '../../menu/domain/menu'
-import type { ReceiptSettingsRepository } from '../../settings/application/ports'
+import type { PaymentSettingsRepository, ReceiptSettingsRepository } from '../../settings/application/ports'
+import { defaultPaymentSettings } from '../../settings/domain/payment-settings'
+import type { TableRepository } from '../../tables/application/ports'
+import { toPublicTable } from '../../tables/domain/table'
 import { detectOrderFlags, validatePaidOrder, type PaidOrder } from '../domain/order'
 import { applyOrderEvent, type OrderEventPayload } from './order-events'
 import type { SyncEntryRecord, SyncRepository } from './ports'
@@ -42,16 +45,20 @@ export class SyncService {
     private readonly menuItems: MenuItemRepository,
     private readonly receipts: ReceiptSettingsRepository,
     private readonly clock: Clock,
+    private readonly tables: TableRepository,
+    private readonly payments: PaymentSettingsRepository,
   ) {}
 
   async pull(device: Device, since: Date | null) {
     const now = this.clock.now()
-    const [tenant, cats, items, emps, receiptSettings] = await Promise.all([
+    const [tenant, cats, items, emps, receiptSettings, tables, paymentSettings] = await Promise.all([
       this.auth.findTenantById(device.tenantId),
       this.categories.changedSince(device.tenantId, since),
       this.menuItems.changedSince(device.tenantId, since),
       this.employees.changedSince(device.tenantId, since),
       this.receipts.get(device.tenantId),
+      this.tables.changedSince(device.tenantId, since),
+      this.payments.get(device.tenantId),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -62,6 +69,8 @@ export class SyncService {
       menuItems: items.map(toPublicMenuItem),
       employees: emps.map(toDeviceEmployee),
       receiptSettings,
+      tables: tables.map(toPublicTable),
+      paymentSettings: paymentSettings ?? defaultPaymentSettings(),
     }
   }
 

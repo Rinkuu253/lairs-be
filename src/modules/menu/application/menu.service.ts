@@ -1,5 +1,5 @@
 import type { Clock, IdGenerator } from '../../../shared/application/ports'
-import { notFound, unprocessable } from '../../../shared/domain/errors'
+import { conflict, notFound, unprocessable } from '../../../shared/domain/errors'
 import { toPublicCategory, toPublicMenuItem, type Addon } from '../domain/menu'
 import type { CategoryRepository, MenuItemRepository } from './ports'
 
@@ -47,6 +47,8 @@ export class MenuService {
   }
 
   async deleteCategory(tenantId: string, id: string) {
+    if (await this.items.existsInCategory(tenantId, id))
+      throw conflict('CATEGORY_IN_USE', 'Kategori masih punya menu. Pindahkan atau hapus menunya dulu.')
     const c = await this.categories.update(tenantId, id, { deleted: true, updatedAt: this.clock.now() })
     if (!c) throw notFound('Kategori')
     return { ok: true as const }

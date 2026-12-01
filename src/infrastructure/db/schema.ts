@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { PaymentSettings } from '../../modules/settings/domain/payment-settings'
 import type { ReceiptSettings } from '../../modules/settings/domain/receipt-settings'
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
@@ -139,8 +140,40 @@ export const menuItems = pgTable(
   (t) => [index('menu_items_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
 )
 
-// ---------- Pengaturan struk ----------
+// ---------- Meja ----------
 
+/** Meja dine-in. Hapus = soft delete agar sampai ke perangkat lewat /sync/pull. */
+export const diningTables = pgTable(
+  'dining_tables',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    /** Area opsional, mis. Indoor, Outdoor, Lantai 2. */
+    area: text('area'),
+    sort: integer('sort').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('dining_tables_tenant_updated_idx').on(t.tenantId, t.updatedAt),
+    uniqueIndex('dining_tables_tenant_name_uq').on(t.tenantId, sql`lower(${t.name})`).where(sql`deleted = false`),
+  ],
+)
+
+// ---------- Pengaturan pembayaran ----------
+
+export const paymentSettings = pgTable('payment_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  data: jsonb('data').$type<PaymentSettings>().notNull(),
+  updatedAt: updatedAt(),
+})
+
+// ---------- Pengaturan struk ----------
 
 export const receiptSettings = pgTable('receipt_settings', {
   tenantId: uuid('tenant_id')

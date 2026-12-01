@@ -4,7 +4,8 @@ import { Envelope, ok } from '../../../presentation/http/response'
 import type { DevicesService } from '../../devices/application/devices.service'
 import type { PushResult as PushResultT, SyncService } from '../application/sync.service'
 import { Category, MenuItem } from '../../menu/presentation/menu.routes'
-import { ReceiptSettings } from '../../settings/presentation/settings.routes'
+import { PaymentSettings, ReceiptSettings } from '../../settings/presentation/settings.routes'
+import { DiningTable } from '../../tables/presentation/tables.routes'
 import { payloadErrors, PushBody, PushResult } from './sync.schemas'
 
 const PullResponse = t.Object({
@@ -25,6 +26,8 @@ const PullResponse = t.Object({
     }),
   ),
   receiptSettings: t.Nullable(ReceiptSettings),
+  tables: t.Array(DiningTable),
+  paymentSettings: PaymentSettings,
 })
 
 export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService, devices: DevicesService) =>

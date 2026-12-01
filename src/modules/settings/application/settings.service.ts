@@ -1,7 +1,12 @@
 import type { Clock, FileStorage, IdGenerator } from '../../../shared/application/ports'
 import { notFound, unprocessable } from '../../../shared/domain/errors'
 import type { ReceiptSettings } from '../domain/receipt-settings'
-import type { ReceiptSettingsRepository } from './ports'
+import {
+  defaultPaymentSettings,
+  normalizePaymentSettings,
+  type PaymentSettings,
+} from '../domain/payment-settings'
+import type { PaymentSettingsRepository, ReceiptSettingsRepository } from './ports'
 
 const LOGO_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 export const MAX_LOGO_BYTES = 512 * 1024
@@ -12,7 +17,19 @@ export class SettingsService {
     private readonly storage: FileStorage,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
+    private readonly payments: PaymentSettingsRepository,
   ) {}
+
+  /** Belum pernah disimpan = nilai bawaan (semua metode dan kanal aktif). */
+  async getPayment(tenantId: string): Promise<PaymentSettings> {
+    return (await this.payments.get(tenantId)) ?? defaultPaymentSettings()
+  }
+
+  async putPayment(tenantId: string, data: PaymentSettings) {
+    const clean = normalizePaymentSettings(data)
+    await this.payments.save(tenantId, clean, this.clock.now())
+    return clean
+  }
 
   async getReceipt(tenantId: string) {
     const s = await this.repo.get(tenantId)

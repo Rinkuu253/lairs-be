@@ -53,7 +53,7 @@ src/
     presentation/         route Elysia dan skema validasi `t`
 ```
 
-Modul: `auth`, `devices`, `employees`, `menu`, `settings` (struk), `sync`, `orders`, `dashboard`.
+Modul: `auth`, `devices`, `employees`, `menu`, `tables` (meja), `settings` (struk dan pembayaran), `sync`, `orders`, `dashboard`.
 
 Use case tidak tahu soal HTTP atau Drizzle, jadi bisa dites dengan repository palsu dan ganti database tanpa menyentuh aturan bisnis.
 
@@ -64,7 +64,7 @@ Use case tidak tahu soal HTTP atau Drizzle, jadi bisa dites dengan repository pa
 - **Konflik tidak menolak uang.** Order lunas yang menyimpang (menu sudah dihapus, jam perangkat salah) tetap diterima dan ditandai untuk ditinjau di dashboard. Yang ditolak hanya data yang hitungannya salah.
 - **Item dan add-on custom.** `isCustom: true`, tanpa `menuItemId`. Bila kasir mengubah harga item menu, harga asli disimpan di `menuPrice` dan `priceChanged: true`.
 - **PIN karyawan** di-hash PBKDF2-SHA256 (100000 iterasi) dengan format yang sama dengan WebCrypto, sehingga perangkat bisa memverifikasi PIN tanpa internet.
-- **Pembayaran** tunai, QRIS, dan EDC dicatat manual (tanpa payment gateway).
+- **Pembayaran** tunai, QRIS, dan EDC dicatat manual (tanpa payment gateway). Metode yang tampil di kasir, daftar bank EDC, dan kanal ojol diatur di `/settings/payment`.
 - **Uang** selalu bilangan bulat rupiah.
 
 ## Catatan

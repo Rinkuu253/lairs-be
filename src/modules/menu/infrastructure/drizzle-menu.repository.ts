@@ -62,6 +62,15 @@ export class DrizzleMenuItemRepository implements MenuItemRepository {
     return rows.map(stripItem)
   }
 
+  async existsInCategory(tenantId: string, categoryId: string) {
+    const [r] = await this.db
+      .select({ id: menuItems.id })
+      .from(menuItems)
+      .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.categoryId, categoryId), eq(menuItems.deleted, false)))
+      .limit(1)
+    return !!r
+  }
+
   async findManyByIds(tenantId: string, ids: string[]) {
     if (ids.length === 0) return []
     const rows = await this.db
