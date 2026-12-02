@@ -19,6 +19,8 @@ export const PaidOrderPayload = t.Object({
     table: Nullable(t.String({ maxLength: 30 })),
     subtotal: Rupiah,
     discount: t.Optional(NonNeg),
+    discountName: t.Optional(Nullable(t.String({ maxLength: 60 }))),
+    discountId: t.Optional(Nullable(Uuid)),
     serviceCharge: NonNeg,
     tax: NonNeg,
     taxIncluded: t.Optional(t.Boolean()),
@@ -39,6 +41,8 @@ export const PaidOrderPayload = t.Object({
       priceChanged: t.Boolean(),
       qty: t.Integer({ minimum: 1 }),
       discount: t.Optional(NonNeg),
+      discountName: t.Optional(Nullable(t.String({ maxLength: 60 }))),
+      discountId: t.Optional(Nullable(Uuid)),
       note: Nullable(t.String({ maxLength: 200 })),
       addons: t.Array(
         t.Object({

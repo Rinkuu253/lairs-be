@@ -147,24 +147,38 @@ describe('master data', () => {
     const badPin = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'X', role: 'kasir', pin: '12' } })
     expect(badPin.status).toBe(400)
 
+    const outlet = await h.call('GET', '/api/v1/settings/outlet', { token: s.token })
+    expect(outlet.json.data).toMatchObject({ name: 'Kopi Mat', address: '', logoUrl: null })
     const rs = await h.call('GET', '/api/v1/settings/receipt', { token: s.token })
-    expect(rs.json.data.name).toBe('Kopi Mat')
+    expect(rs.json.data.name).toBeUndefined()
     const put = await h.call('PUT', '/api/v1/settings/receipt', {
       token: s.token,
-      body: { ...rs.json.data, address: 'Jl. Contoh No. 12', serviceOn: true, servicePct: 5, taxOn: true, taxType: 'PB1', taxPct: 10 },
+      body: { ...rs.json.data, serviceOn: true, servicePct: 5, taxOn: true, taxType: 'PB1', taxPct: 10 },
     })
     expect(put.status).toBe(200)
     expect(put.json.data.servicePct).toBe(5)
   })
 
-  test('unggah logo struk', async () => {
+  test('profil outlet: simpan, nama kafe ikut berganti', async () => {
+    const cur = (await h.call('GET', '/api/v1/settings/outlet', { token: s.token })).json.data
+    const put = await h.call('PUT', '/api/v1/settings/outlet', {
+      token: s.token,
+      body: { ...cur, name: ' Kopi Mat ', address: 'Jl. Contoh No. 12', phone: '0812', social: 'IG @kopimat', email: 'HALO@KOPI.ID' },
+    })
+    expect(put.status).toBe(200)
+    expect(put.json.data).toMatchObject({ name: 'Kopi Mat', email: 'halo@kopi.id', social: 'IG @kopimat' })
+    const empty = await h.call('PUT', '/api/v1/settings/outlet', { token: s.token, body: { ...put.json.data, name: '   ' } })
+    expect(empty.status).toBe(422)
+  })
+
+  test('unggah logo outlet', async () => {
     const form = new FormData()
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     form.append('file', new File([png], 'logo.png', { type: 'image/png' }))
-    const up = await h.call('POST', '/api/v1/settings/receipt/logo', { token: s.token, form })
+    const up = await h.call('POST', '/api/v1/settings/outlet/logo', { token: s.token, form })
     expect(up.status).toBe(200)
     expect(up.json.data.logoUrl).toContain('/uploads/logos/')
-    const rs = await h.call('GET', '/api/v1/settings/receipt', { token: s.token })
+    const rs = await h.call('GET', '/api/v1/settings/outlet', { token: s.token })
     expect(rs.json.data.logoUrl).toBe(up.json.data.logoUrl)
   })
 })
@@ -192,6 +206,9 @@ describe('perangkat dan sinkronisasi', () => {
     expect(d.device.code).toBe('KSR1')
     expect(d.menuItems).toHaveLength(2)
     expect(d.receiptSettings.taxType).toBe('PB1')
+    expect(d.outletProfile.address).toBe('Jl. Contoh No. 12')
+    expect(d.addons).toEqual([])
+    expect(d.discounts).toEqual([])
     const rina = d.employees.find((e: any) => e.id === s.kasirId)
     // PIN bisa diverifikasi offline dengan rumus yang sama (WebCrypto)
     expect(await derivePinHash('1234', rina.pinSalt)).toBe(rina.pinHash)

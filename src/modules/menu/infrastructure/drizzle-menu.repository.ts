@@ -1,11 +1,12 @@
 import { and, asc, eq, gt, inArray } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { categories, menuItems } from '../../../infrastructure/db/schema'
-import type { CategoryRepository, MenuItemRepository } from '../application/ports'
-import type { Category, MenuItem } from '../domain/menu'
+import { addons, categories, menuItems } from '../../../infrastructure/db/schema'
+import type { AddonRepository, CategoryRepository, MenuItemRepository } from '../application/ports'
+import type { Category, MenuItem, SharedAddon } from '../domain/menu'
 
 const stripCat = ({ createdAt: _c, ...r }: typeof categories.$inferSelect): Category => r
 const stripItem = ({ createdAt: _c, ...r }: typeof menuItems.$inferSelect): MenuItem => r
+const stripAddon = ({ createdAt: _c, ...r }: typeof addons.$inferSelect): SharedAddon => r
 
 export class DrizzleCategoryRepository implements CategoryRepository {
   constructor(private readonly db: Database) {}
@@ -100,5 +101,49 @@ export class DrizzleMenuItemRepository implements MenuItemRepository {
       .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, id)))
       .returning()
     return r ? stripItem(r) : null
+  }
+}
+
+export class DrizzleAddonRepository implements AddonRepository {
+  constructor(private readonly db: Database) {}
+
+  async list(tenantId: string) {
+    const rows = await this.db
+      .select()
+      .from(addons)
+      .where(and(eq(addons.tenantId, tenantId), eq(addons.deleted, false)))
+      .orderBy(asc(addons.sort), asc(addons.name))
+    return rows.map(stripAddon)
+  }
+
+  async findManyByIds(tenantId: string, ids: string[]) {
+    if (ids.length === 0) return []
+    const rows = await this.db
+      .select()
+      .from(addons)
+      .where(and(eq(addons.tenantId, tenantId), inArray(addons.id, ids)))
+    return rows.map(stripAddon)
+  }
+
+  async changedSince(tenantId: string, since: Date | null) {
+    const rows = await this.db
+      .select()
+      .from(addons)
+      .where(since ? and(eq(addons.tenantId, tenantId), gt(addons.updatedAt, since)) : eq(addons.tenantId, tenantId))
+    return rows.map(stripAddon)
+  }
+
+  async insert(a: SharedAddon) {
+    const [r] = await this.db.insert(addons).values(a).returning()
+    return stripAddon(r!)
+  }
+
+  async update(tenantId: string, id: string, patch: Partial<SharedAddon>) {
+    const [r] = await this.db
+      .update(addons)
+      .set(patch)
+      .where(and(eq(addons.tenantId, tenantId), eq(addons.id, id)))
+      .returning()
+    return r ? stripAddon(r) : null
   }
 }

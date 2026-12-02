@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { OutletProfile } from '../../modules/settings/domain/outlet-profile'
 import type { PaymentSettings } from '../../modules/settings/domain/payment-settings'
 import type { ReceiptSettings } from '../../modules/settings/domain/receipt-settings'
 
@@ -132,12 +133,55 @@ export const menuItems = pgTable(
     /** Harga khusus pesanan ojol (GoFood/GrabFood/ShopeeFood); null = sama dengan price. */
     onlinePrice: integer('online_price'),
     available: boolean('available').notNull().default(true),
+    /** Add-on khusus menu ini (tidak dipakai menu lain). */
     addons: jsonb('addons').$type<MenuAddon[]>().notNull().default([]),
+    /** Add-on bersama (tabel addons) yang tampil untuk menu ini. */
+    addonIds: jsonb('addon_ids').$type<string[]>().notNull().default([]),
     deleted: boolean('deleted').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [index('menu_items_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+/** Add-on bersama: satu daftar, dipakai banyak menu lewat menu_items.addon_ids. */
+export const addons = pgTable(
+  'addons',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    price: integer('price').notNull(),
+    available: boolean('available').notNull().default(true),
+    sort: integer('sort').notNull().default(0),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('addons_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+// ---------- Diskon ----------
+
+/** Diskon/promo yang bisa dipilih kasir. Nilai disalin ke order saat dipakai. */
+export const discounts = pgTable(
+  'discounts',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(), // percent | amount
+    value: integer('value').notNull(),
+    scope: text('scope').notNull(), // order | item
+    /** Batas potongan untuk diskon persen; null = tanpa batas. */
+    maxAmount: integer('max_amount'),
+    active: boolean('active').notNull().default(true),
+    sort: integer('sort').notNull().default(0),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('discounts_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
 )
 
 // ---------- Meja ----------
@@ -170,6 +214,17 @@ export const paymentSettings = pgTable('payment_settings', {
     .primaryKey()
     .references(() => tenants.id),
   data: jsonb('data').$type<PaymentSettings>().notNull(),
+  updatedAt: updatedAt(),
+})
+
+// ---------- Profil outlet ----------
+
+/** Identitas outlet (nama, alamat, kontak, NPWP, logo). Dipakai struk dan dashboard. */
+export const outletProfiles = pgTable('outlet_profiles', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  data: jsonb('data').$type<OutletProfile>().notNull(),
   updatedAt: updatedAt(),
 })
 
@@ -215,6 +270,10 @@ export const orders = pgTable(
     tableName: text('table_name'),
     subtotal: integer('subtotal').notNull(),
     discount: integer('discount').notNull().default(0),
+    /** Nama diskon transaksi saat dipakai (disalin), mis. "Member 10%". */
+    discountName: text('discount_name'),
+    /** Diskon master yang dipakai; null untuk diskon manual. */
+    discountId: uuid('discount_id'),
     serviceCharge: integer('service_charge').notNull(),
     tax: integer('tax').notNull(),
     taxIncluded: boolean('tax_included').notNull().default(false),
@@ -259,6 +318,8 @@ export const orderItems = pgTable(
     priceChanged: boolean('price_changed').notNull().default(false),
     qty: integer('qty').notNull(),
     discount: integer('discount').notNull().default(0),
+    discountName: text('discount_name'),
+    discountId: uuid('discount_id'),
     note: text('note'),
     addons: jsonb('addons').$type<OrderItemAddon[]>().notNull().default([]),
     lineTotal: integer('line_total').notNull(),

@@ -19,6 +19,8 @@ export interface PaidOrderItem {
   priceChanged: boolean
   qty: number
   discount?: number
+  discountName?: string | null
+  discountId?: string | null
   note: string | null
   addons: PaidOrderAddon[]
   lineTotal: number
@@ -44,6 +46,8 @@ export interface PaidOrderHeader {
   table: string | null
   subtotal: number
   discount?: number
+  discountName?: string | null
+  discountId?: string | null
   serviceCharge: number
   tax: number
   taxIncluded?: boolean
@@ -93,12 +97,18 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
     if (it.priceChanged && it.menuPrice === it.unitPrice)
       errors.push(`${at}: priceChanged=true tetapi unitPrice sama dengan menuPrice`)
     const addonSum = it.addons.reduce((s, a) => s + a.price, 0)
-    const expected = (it.unitPrice + addonSum) * it.qty - (it.discount ?? 0)
+    const gross = (it.unitPrice + addonSum) * it.qty
+    if ((it.discount ?? 0) > gross) errors.push(`${at}: diskon melebihi harga item`)
+    if ((it.discount ?? 0) > 0 && !it.discountName?.trim()) errors.push(`${at}: diskon wajib punya discountName`)
+    const expected = gross - (it.discount ?? 0)
     if (expected !== it.lineTotal) errors.push(`${at}.lineTotal ${it.lineTotal} != ${expected}`)
     if (expected < 0) errors.push(`${at}: lineTotal negatif`)
   }
 
-  const subtotal = p.items.reduce((s, it) => s + it.lineTotal, 0) - (o.discount ?? 0)
+  const itemsTotal = p.items.reduce((s, it) => s + it.lineTotal, 0)
+  if ((o.discount ?? 0) > itemsTotal) errors.push('order.discount melebihi jumlah item')
+  if ((o.discount ?? 0) > 0 && !o.discountName?.trim()) errors.push('order.discount wajib punya discountName')
+  const subtotal = itemsTotal - (o.discount ?? 0)
   if (subtotal !== o.subtotal) errors.push(`order.subtotal ${o.subtotal} != ${subtotal}`)
   const total = expectedTotal(o)
   if (total !== o.total) errors.push(`order.total ${o.total} != ${total}`)

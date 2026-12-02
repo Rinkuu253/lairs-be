@@ -22,6 +22,7 @@ export const MenuItem = t.Object({
   onlinePrice: t.Nullable(t.Integer()),
   available: t.Boolean(),
   addons: t.Array(Addon),
+  addonIds: t.Array(t.String()),
   deleted: t.Boolean(),
   updatedAt: t.String(),
 })
@@ -37,6 +38,22 @@ const MenuItemBody = {
   onlinePrice: t.Optional(t.Nullable(t.Integer({ minimum: 0, description: 'Harga untuk pesanan ojol; null = sama dengan price' }))),
   available: t.Optional(t.Boolean()),
   addons: t.Optional(t.Array(AddonInput, { maxItems: 50 })),
+  addonIds: t.Optional(t.Array(t.String({ format: 'uuid' }), { maxItems: 50, description: 'Add-on bersama yang tampil di menu ini' })),
+}
+export const SharedAddon = t.Object({
+  id: t.String(),
+  name: t.String(),
+  price: t.Integer(),
+  available: t.Boolean(),
+  sort: t.Integer(),
+  deleted: t.Boolean(),
+  updatedAt: t.String(),
+})
+const SharedAddonBody = {
+  name: t.String({ minLength: 1, maxLength: 60 }),
+  price: Rupiah,
+  available: t.Optional(t.Boolean()),
+  sort: t.Optional(t.Integer()),
 }
 
 export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService) =>
@@ -84,6 +101,30 @@ export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService
       params: Id,
       body: t.Partial(t.Object(MenuItemBody)),
       response: { 200: Envelope(MenuItem) },
+    })
+    .get('/addons', async ({ owner }) => ok(await svc.listAddons(owner.tenantId)), {
+      owner: true,
+      response: { 200: Envelope(t.Array(SharedAddon)) },
+      detail: { summary: 'Add-on bersama (dipakai banyak menu)' },
+    })
+    .post('/addons', async ({ owner, body, set }) => {
+      set.status = 201
+      return ok(await svc.createAddon(owner.tenantId, body))
+    }, {
+      owner: true,
+      body: t.Object(SharedAddonBody),
+      response: { 201: Envelope(SharedAddon) },
+    })
+    .patch('/addons/:id', async ({ owner, params, body }) => ok(await svc.updateAddon(owner.tenantId, params.id, body)), {
+      owner: true,
+      params: Id,
+      body: t.Partial(t.Object(SharedAddonBody)),
+      response: { 200: Envelope(SharedAddon) },
+    })
+    .delete('/addons/:id', async ({ owner, params }) => ok(await svc.deleteAddon(owner.tenantId, params.id)), {
+      owner: true,
+      params: Id,
+      response: { 200: Envelope(OkSchema) },
     })
     .delete('/menu-items/:id', async ({ owner, params }) => ok(await svc.deleteMenuItem(owner.tenantId, params.id)), {
       owner: true,

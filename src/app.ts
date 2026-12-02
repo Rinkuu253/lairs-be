@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Container } from './container'
 import { authRoutes } from './modules/auth/presentation/auth.routes'
 import { dashboardRoutes } from './modules/dashboard/presentation/dashboard.routes'
+import { discountsRoutes } from './modules/discounts/presentation/discounts.routes'
 import { devicesRoutes } from './modules/devices/presentation/devices.routes'
 import { employeesRoutes } from './modules/employees/presentation/employees.routes'
 import { menuRoutes } from './modules/menu/presentation/menu.routes'
@@ -24,6 +25,7 @@ export const buildApp = (c: Container) => {
     .use(employeesRoutes(auth, c.employees))
     .use(menuRoutes(auth, c.menu))
     .use(tablesRoutes(auth, c.tables))
+    .use(discountsRoutes(auth, c.discounts))
     .use(settingsRoutes(auth, c.settings))
     .use(syncRoutes(auth, c.sync, c.devices))
     .use(ordersRoutes(auth, c.orders))

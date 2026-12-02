@@ -14,7 +14,10 @@ import { DrizzleDeviceRepository } from './modules/devices/infrastructure/drizzl
 import { EmployeesService } from './modules/employees/application/employees.service'
 import { DrizzleEmployeeRepository } from './modules/employees/infrastructure/drizzle-employee.repository'
 import { MenuService } from './modules/menu/application/menu.service'
+import { DiscountsService } from './modules/discounts/application/discounts.service'
+import { DrizzleDiscountRepository } from './modules/discounts/infrastructure/drizzle-discount.repository'
 import {
+  DrizzleAddonRepository,
   DrizzleCategoryRepository,
   DrizzleMenuItemRepository,
 } from './modules/menu/infrastructure/drizzle-menu.repository'
@@ -22,6 +25,7 @@ import { OrdersService } from './modules/orders/application/orders.service'
 import { DrizzleOrderQueryRepository } from './modules/orders/infrastructure/drizzle-order-query.repository'
 import { SettingsService } from './modules/settings/application/settings.service'
 import { DrizzleReceiptSettingsRepository } from './modules/settings/infrastructure/drizzle-receipt-settings.repository'
+import { DrizzleOutletProfileRepository } from './modules/settings/infrastructure/drizzle-outlet-profile.repository'
 import { DrizzlePaymentSettingsRepository } from './modules/settings/infrastructure/drizzle-payment-settings.repository'
 import { TablesService } from './modules/tables/application/tables.service'
 import { DrizzleTableRepository } from './modules/tables/infrastructure/drizzle-table.repository'
@@ -45,6 +49,9 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const syncRepo = new DrizzleSyncRepository(db)
   const tableRepo = new DrizzleTableRepository(db)
   const paymentRepo = new DrizzlePaymentSettingsRepository(db)
+  const addonRepo = new DrizzleAddonRepository(db)
+  const discountRepo = new DrizzleDiscountRepository(db)
+  const profileRepo = new DrizzleOutletProfileRepository(db)
 
   return {
     config,
@@ -60,16 +67,23 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
     ),
     devices: new DevicesService(deviceRepo, opaque, ids, clock),
     employees: new EmployeesService(employeeRepo, new Pbkdf2PinHasher(), ids, clock),
-    menu: new MenuService(categoryRepo, menuItemRepo, ids, clock),
+    menu: new MenuService(categoryRepo, menuItemRepo, ids, clock, addonRepo),
+    discounts: new DiscountsService(discountRepo, ids, clock),
     settings: new SettingsService(
       receiptRepo,
       new LocalFileStorage(config.uploadDir, config.publicBaseUrl),
       ids,
       clock,
       paymentRepo,
+      profileRepo,
+      async (tenantId) => (await authRepo.findTenantById(tenantId))?.name ?? '',
     ),
     tables: new TablesService(tableRepo, ids, clock),
-    sync: new SyncService(syncRepo, authRepo, employeeRepo, categoryRepo, menuItemRepo, receiptRepo, clock, tableRepo, paymentRepo),
+    sync: new SyncService(syncRepo, authRepo, employeeRepo, categoryRepo, menuItemRepo, receiptRepo, clock, tableRepo, paymentRepo, {
+      addons: addonRepo,
+      discounts: discountRepo,
+      profiles: profileRepo,
+    }),
     orders: new OrdersService(new DrizzleOrderQueryRepository(db), authRepo, syncRepo, employeeRepo, ids, clock),
     dashboard: new DashboardService(new SqlDashboardQueries(db), authRepo, clock),
   }

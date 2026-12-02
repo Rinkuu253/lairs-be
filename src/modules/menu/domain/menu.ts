@@ -13,6 +13,18 @@ export interface Addon {
   price: number
 }
 
+/** Add-on bersama: satu master, dipakai banyak menu lewat MenuItem.addonIds. */
+export interface SharedAddon {
+  id: string
+  tenantId: string
+  name: string
+  price: number
+  available: boolean
+  sort: number
+  deleted: boolean
+  updatedAt: Date
+}
+
 export interface MenuItem {
   id: string
   tenantId: string
@@ -22,6 +34,7 @@ export interface MenuItem {
   onlinePrice: number | null
   available: boolean
   addons: Addon[]
+  addonIds: string[]
   deleted: boolean
   updatedAt: Date
 }
@@ -42,6 +55,17 @@ export const toPublicMenuItem = (m: MenuItem) => ({
   onlinePrice: m.onlinePrice,
   available: m.available,
   addons: m.addons,
+  addonIds: m.addonIds,
   deleted: m.deleted,
   updatedAt: m.updatedAt.toISOString(),
+})
+
+export const toPublicAddon = (a: SharedAddon) => ({
+  id: a.id,
+  name: a.name,
+  price: a.price,
+  available: a.available,
+  sort: a.sort,
+  deleted: a.deleted,
+  updatedAt: a.updatedAt.toISOString(),
 })

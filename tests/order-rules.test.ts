@@ -78,3 +78,18 @@ describe('detectOrderFlags', () => {
     expect(flags).toContain('clock_skew')
   })
 })
+
+describe('diskon di order', () => {
+  test('diskon item melebihi harga ditolak', () => {
+    const p = base()
+    Object.assign(p.items[0]!, { discount: 30000, discountName: 'X', lineTotal: -7000 })
+    expect(validatePaidOrder(p, ctx).join()).toContain('melebihi harga item')
+  })
+  test('diskon transaksi valid', () => {
+    const p = base()
+    Object.assign(p.order, { discount: 3000, discountName: 'Promo', subtotal: 20000, total: 20000 })
+    p.payments[0]!.amount = 20000
+    p.payments[0]!.change = 30000
+    expect(validatePaidOrder(p, ctx)).toEqual([])
+  })
+})

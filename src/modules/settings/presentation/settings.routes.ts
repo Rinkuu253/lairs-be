@@ -6,13 +6,18 @@ import type { SettingsService } from '../application/settings.service'
 const Text = (max: number) => t.String({ maxLength: max })
 const Pct = t.Number({ minimum: 0, maximum: 100 })
 
-export const ReceiptSettings = t.Object({
-  logoUrl: t.Nullable(t.String({ maxLength: 500 })),
-  printLogo: t.Boolean(),
-  name: Text(100),
+export const OutletProfile = t.Object({
+  name: t.String({ minLength: 1, maxLength: 60 }),
   address: Text(300),
-  contact: Text(100),
+  phone: Text(30),
+  social: Text(100),
+  email: Text(100),
   npwp: Text(30),
+  logoUrl: t.Nullable(t.String({ maxLength: 500 })),
+})
+
+export const ReceiptSettings = t.Object({
+  printLogo: t.Boolean(),
   header: Text(300),
   footer: Text(300),
   serviceOn: t.Boolean(),
@@ -58,9 +63,20 @@ export const settingsRoutes = (auth: ReturnType<typeof authPlugin>, svc: Setting
       body: PaymentSettings,
       response: { 200: Envelope(PaymentSettings) },
     })
-    .post('/receipt/logo', async ({ owner, body }) => ok(await svc.uploadLogo(owner.tenantId, body.file)), {
+    .get('/outlet', async ({ owner }) => ok(await svc.getOutlet(owner.tenantId)), {
+      owner: true,
+      response: { 200: Envelope(OutletProfile) },
+      detail: { summary: 'Profil outlet: nama, alamat, kontak, NPWP, logo' },
+    })
+    .put('/outlet', async ({ owner, body }) => ok(await svc.putOutlet(owner.tenantId, body)), {
+      owner: true,
+      body: OutletProfile,
+      response: { 200: Envelope(OutletProfile) },
+      detail: { summary: 'Simpan profil outlet (nama ikut mengganti nama kafe)' },
+    })
+    .post('/outlet/logo', async ({ owner, body }) => ok(await svc.uploadLogo(owner.tenantId, body.file)), {
       owner: true,
       body: t.Object({ file: t.File() }),
       response: { 200: Envelope(t.Object({ logoUrl: t.String() })) },
-      detail: { summary: 'Unggah logo struk (multipart, field "file", PNG/JPEG/WebP maks 512 KB)' },
+      detail: { summary: 'Unggah logo outlet (multipart, field "file", PNG/JPEG/WebP maks 512 KB)' },
     })

@@ -3,8 +3,9 @@ import type { authPlugin } from '../../../presentation/http/plugins/auth'
 import { Envelope, ok } from '../../../presentation/http/response'
 import type { DevicesService } from '../../devices/application/devices.service'
 import type { PushResult as PushResultT, SyncService } from '../application/sync.service'
-import { Category, MenuItem } from '../../menu/presentation/menu.routes'
-import { PaymentSettings, ReceiptSettings } from '../../settings/presentation/settings.routes'
+import { Discount } from '../../discounts/presentation/discounts.routes'
+import { Category, MenuItem, SharedAddon } from '../../menu/presentation/menu.routes'
+import { OutletProfile, PaymentSettings, ReceiptSettings } from '../../settings/presentation/settings.routes'
 import { DiningTable } from '../../tables/presentation/tables.routes'
 import { payloadErrors, PushBody, PushResult } from './sync.schemas'
 
@@ -25,7 +26,10 @@ const PullResponse = t.Object({
       active: t.Boolean(),
     }),
   ),
-  receiptSettings: t.Nullable(ReceiptSettings),
+  receiptSettings: ReceiptSettings,
+  outletProfile: OutletProfile,
+  addons: t.Array(SharedAddon),
+  discounts: t.Array(Discount),
   tables: t.Array(DiningTable),
   paymentSettings: PaymentSettings,
 })

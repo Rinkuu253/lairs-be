@@ -1,7 +1,7 @@
 import type { Clock, IdGenerator } from '../../../shared/application/ports'
 import { conflict, notFound, unprocessable } from '../../../shared/domain/errors'
-import { toPublicCategory, toPublicMenuItem, type Addon } from '../domain/menu'
-import type { CategoryRepository, MenuItemRepository } from './ports'
+import { toPublicAddon, toPublicCategory, toPublicMenuItem, type Addon } from '../domain/menu'
+import type { AddonRepository, CategoryRepository, MenuItemRepository } from './ports'
 
 type AddonInput = { id?: string; name: string; price: number }
 
@@ -12,6 +12,14 @@ export interface MenuItemInput {
   onlinePrice?: number | null
   available?: boolean
   addons?: AddonInput[]
+  addonIds?: string[]
+}
+
+export interface SharedAddonInput {
+  name: string
+  price: number
+  available?: boolean
+  sort?: number
 }
 
 /** Hapus = soft delete (deleted=true) agar perubahan sampai ke perangkat lewat /sync/pull. */
@@ -21,6 +29,7 @@ export class MenuService {
     private readonly items: MenuItemRepository,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
+    private readonly addons: AddonRepository,
   ) {}
 
   // ----- kategori -----
@@ -61,6 +70,7 @@ export class MenuService {
 
   async createMenuItem(tenantId: string, input: MenuItemInput) {
     await this.assertCategory(tenantId, input.categoryId)
+    const addonIds = await this.cleanAddonIds(tenantId, input.addonIds ?? [])
     const m = await this.items.insert({
       id: this.ids.next(),
       tenantId,
@@ -70,6 +80,7 @@ export class MenuService {
       onlinePrice: input.onlinePrice ?? null,
       available: input.available ?? true,
       addons: this.normalizeAddons(input.addons ?? []),
+      addonIds,
       deleted: false,
       updatedAt: this.clock.now(),
     })
@@ -78,10 +89,12 @@ export class MenuService {
 
   async updateMenuItem(tenantId: string, id: string, input: Partial<MenuItemInput>) {
     if (input.categoryId !== undefined) await this.assertCategory(tenantId, input.categoryId)
-    const { addons, ...rest } = input
+    const { addons, addonIds, ...rest } = input
+    const ids = addonIds ? await this.cleanAddonIds(tenantId, addonIds) : undefined
     const m = await this.items.update(tenantId, id, {
       ...rest,
       ...(addons ? { addons: this.normalizeAddons(addons) } : {}),
+      ...(ids ? { addonIds: ids } : {}),
       updatedAt: this.clock.now(),
     })
     if (!m || m.deleted) throw notFound('Menu')
@@ -92,6 +105,54 @@ export class MenuService {
     const m = await this.items.update(tenantId, id, { deleted: true, updatedAt: this.clock.now() })
     if (!m) throw notFound('Menu')
     return { ok: true as const }
+  }
+
+  // ----- add-on bersama -----
+  async listAddons(tenantId: string) {
+    return (await this.addons.list(tenantId)).map(toPublicAddon)
+  }
+
+  async createAddon(tenantId: string, input: SharedAddonInput) {
+    let sort = input.sort
+    if (sort === undefined) sort = (await this.addons.list(tenantId)).reduce((m, a) => Math.max(m, a.sort), 0) + 1
+    const a = await this.addons.insert({
+      id: this.ids.next(),
+      tenantId,
+      name: input.name.trim(),
+      price: input.price,
+      available: input.available ?? true,
+      sort,
+      deleted: false,
+      updatedAt: this.clock.now(),
+    })
+    return toPublicAddon(a)
+  }
+
+  async updateAddon(tenantId: string, id: string, input: Partial<SharedAddonInput>) {
+    const a = await this.addons.update(tenantId, id, {
+      ...input,
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      updatedAt: this.clock.now(),
+    })
+    if (!a || a.deleted) throw notFound('Add-on')
+    return toPublicAddon(a)
+  }
+
+  /** Soft delete. Menu yang masih menyimpan id-nya cukup mengabaikannya di kasir. */
+  async deleteAddon(tenantId: string, id: string) {
+    const a = await this.addons.update(tenantId, id, { deleted: true, updatedAt: this.clock.now() })
+    if (!a) throw notFound('Add-on')
+    return { ok: true as const }
+  }
+
+  /** Id unik, urutan dipertahankan, semua harus add-on hidup milik tenant ini. */
+  private async cleanAddonIds(tenantId: string, ids: string[]) {
+    const unique = [...new Set(ids)]
+    if (unique.length === 0) return []
+    const found = await this.addons.findManyByIds(tenantId, unique)
+    const alive = new Set(found.filter((a) => !a.deleted).map((a) => a.id))
+    if (unique.some((id) => !alive.has(id))) throw unprocessable('ADDON_NOT_FOUND', 'Add-on tidak ditemukan')
+    return unique
   }
 
   private normalizeAddons(addons: AddonInput[]): Addon[] {

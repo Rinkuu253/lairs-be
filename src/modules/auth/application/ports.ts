@@ -1,3 +1,4 @@
+import type { OutletProfile } from '../../settings/domain/outlet-profile'
 import type { ReceiptSettings } from '../../settings/domain/receipt-settings'
 import type { Owner, RefreshTokenRecord, Tenant } from '../domain/entities'
 
@@ -6,6 +7,7 @@ export interface NewTenantBundle {
   outlet: { id: string; name: string }
   owner: Owner
   receiptSettings: ReceiptSettings
+  outletProfile: OutletProfile
 }
 
 export interface AuthRepository {

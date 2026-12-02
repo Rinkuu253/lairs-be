@@ -4,9 +4,13 @@ import type { AuthRepository } from '../../auth/application/ports'
 import type { Device } from '../../devices/domain/device'
 import type { EmployeeRepository } from '../../employees/application/ports'
 import { toDeviceEmployee } from '../../employees/domain/employee'
-import type { CategoryRepository, MenuItemRepository } from '../../menu/application/ports'
-import { toPublicCategory, toPublicMenuItem } from '../../menu/domain/menu'
-import type { PaymentSettingsRepository, ReceiptSettingsRepository } from '../../settings/application/ports'
+import type { DiscountRepository } from '../../discounts/application/ports'
+import { toPublicDiscount } from '../../discounts/domain/discount'
+import type { AddonRepository, CategoryRepository, MenuItemRepository } from '../../menu/application/ports'
+import { toPublicAddon, toPublicCategory, toPublicMenuItem } from '../../menu/domain/menu'
+import type { OutletProfileRepository, PaymentSettingsRepository, ReceiptSettingsRepository } from '../../settings/application/ports'
+import { defaultOutletProfile } from '../../settings/domain/outlet-profile'
+import { defaultReceiptSettings } from '../../settings/domain/receipt-settings'
 import { defaultPaymentSettings } from '../../settings/domain/payment-settings'
 import type { TableRepository } from '../../tables/application/ports'
 import { toPublicTable } from '../../tables/domain/table'
@@ -47,11 +51,12 @@ export class SyncService {
     private readonly clock: Clock,
     private readonly tables: TableRepository,
     private readonly payments: PaymentSettingsRepository,
+    private readonly master: { addons: AddonRepository; discounts: DiscountRepository; profiles: OutletProfileRepository },
   ) {}
 
   async pull(device: Device, since: Date | null) {
     const now = this.clock.now()
-    const [tenant, cats, items, emps, receiptSettings, tables, paymentSettings] = await Promise.all([
+    const [tenant, cats, items, emps, receiptSettings, tables, paymentSettings, addons, discounts, profile] = await Promise.all([
       this.auth.findTenantById(device.tenantId),
       this.categories.changedSince(device.tenantId, since),
       this.menuItems.changedSince(device.tenantId, since),
@@ -59,6 +64,9 @@ export class SyncService {
       this.receipts.get(device.tenantId),
       this.tables.changedSince(device.tenantId, since),
       this.payments.get(device.tenantId),
+      this.master.addons.changedSince(device.tenantId, since),
+      this.master.discounts.changedSince(device.tenantId, since),
+      this.master.profiles.get(device.tenantId),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -68,7 +76,10 @@ export class SyncService {
       categories: cats.map(toPublicCategory),
       menuItems: items.map(toPublicMenuItem),
       employees: emps.map(toDeviceEmployee),
-      receiptSettings,
+      receiptSettings: receiptSettings ?? defaultReceiptSettings(),
+      outletProfile: profile ?? defaultOutletProfile(tenant!.name),
+      addons: addons.map(toPublicAddon),
+      discounts: discounts.map(toPublicDiscount),
       tables: tables.map(toPublicTable),
       paymentSettings: paymentSettings ?? defaultPaymentSettings(),
     }

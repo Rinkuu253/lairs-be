@@ -1,10 +1,6 @@
+/** Isi dan aturan struk. Identitas outlet (nama, alamat, kontak, logo) ada di OutletProfile. */
 export interface ReceiptSettings {
-  logoUrl: string | null
   printLogo: boolean
-  name: string
-  address: string
-  contact: string
-  npwp: string
   header: string
   footer: string
   serviceOn: boolean
@@ -19,13 +15,8 @@ export interface ReceiptSettings {
   showAddons: boolean
 }
 
-export const defaultReceiptSettings = (name: string): ReceiptSettings => ({
-  logoUrl: null,
+export const defaultReceiptSettings = (): ReceiptSettings => ({
   printLogo: true,
-  name,
-  address: '',
-  contact: '',
-  npwp: '',
   header: '',
   footer: 'Terima kasih sudah mampir!',
   serviceOn: false,

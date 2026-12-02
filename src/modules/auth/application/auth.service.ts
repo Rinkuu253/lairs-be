@@ -6,6 +6,7 @@ import type {
   OpaqueTokenService,
   PasswordHasher,
 } from '../../../shared/application/ports'
+import { defaultOutletProfile } from '../../settings/domain/outlet-profile'
 import { defaultReceiptSettings } from '../../settings/domain/receipt-settings'
 import { normalizeEmail, type Owner, type Tenant } from '../domain/entities'
 import type { AuthRepository } from './ports'
@@ -50,7 +51,8 @@ export class AuthService {
       tenant,
       outlet: { id: this.ids.next(), name: tenant.name },
       owner,
-      receiptSettings: defaultReceiptSettings(tenant.name),
+      receiptSettings: defaultReceiptSettings(),
+      outletProfile: defaultOutletProfile(tenant.name),
     })
     return this.issueSession(owner, tenant)
   }

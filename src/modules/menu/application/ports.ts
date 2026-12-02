@@ -1,4 +1,4 @@
-import type { Category, MenuItem } from '../domain/menu'
+import type { Category, MenuItem, SharedAddon } from '../domain/menu'
 
 export interface CategoryRepository {
   list(tenantId: string): Promise<Category[]>
@@ -16,4 +16,12 @@ export interface MenuItemRepository {
   changedSince(tenantId: string, since: Date | null): Promise<MenuItem[]>
   insert(m: MenuItem): Promise<MenuItem>
   update(tenantId: string, id: string, patch: Partial<MenuItem>): Promise<MenuItem | null>
+}
+
+export interface AddonRepository {
+  list(tenantId: string): Promise<SharedAddon[]>
+  findManyByIds(tenantId: string, ids: string[]): Promise<SharedAddon[]>
+  changedSince(tenantId: string, since: Date | null): Promise<SharedAddon[]>
+  insert(a: SharedAddon): Promise<SharedAddon>
+  update(tenantId: string, id: string, patch: Partial<SharedAddon>): Promise<SharedAddon | null>
 }
