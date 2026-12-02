@@ -47,7 +47,9 @@ Status: FINAL, disepakati thread frontend dan backend. Salinan kerja ada di fold
     "menuItems": [{ "id": "...", "categoryId": "...", "name": "Kopi Susu Gula Aren", "price": 22000, "available": true, "deleted": false,
                     "addons": [{ "id": "...", "name": "Extra shot", "price": 5000 }] }],
     "employees": [{ "id": "...", "name": "Rina", "role": "kasir", "pinHash": "hex", "pinSalt": "hex", "active": true }],
-    "receiptSettings": { "...": "lihat ReceiptSettings" }
+    "receiptSettings": { "...": "lihat ReceiptSettings" },
+    "outletProfile": { "...": "lihat OutletProfile" },
+    "addons": [], "discounts": []
   }
 }
 ```
@@ -95,11 +97,12 @@ Payload `order.voided` / `order.refunded`: `{ id, orderId, amount, reason, appro
 | GET | `/orders?from&to&page&limit` | daftar transaksi |
 | GET/POST | `/categories` | |
 | PATCH/DELETE | `/categories/:id` | |
-| GET/POST | `/menu-items` | body `{ categoryId, name, price, available, addons[] }` |
+| GET/POST | `/menu-items` | body `{ categoryId, name, price, available, addons[], addonIds[] }` |
 | PATCH/DELETE | `/menu-items/:id` | |
 | GET/POST | `/employees` | POST `{ name, role, pin }` (pin polos 4 digit; server menyimpan hash) |
 | PATCH | `/employees/:id` | `{ name?, role?, pin?, active? }` |
 | GET/PUT | `/settings/receipt` | `ReceiptSettings` |
+| GET/PUT | `/settings/outlet` | `OutletProfile` (lihat bagian Profil outlet) |
 
 `DashboardSummary`:
 
@@ -114,11 +117,10 @@ Payload `order.voided` / `order.refunded`: `{ id, orderId, amount, reason, appro
   "unsyncedDevices": [{ "code": "KSR2", "lastSyncAt": "..." }] }
 ```
 
-`ReceiptSettings`:
+`ReceiptSettings` (sejak 2026-12-02 identitas outlet pindah ke `OutletProfile`):
 
 ```json
-{ "logoUrl": null, "printLogo": true, "name": "Kopi Mat", "address": "Jl. Contoh No. 12, Bandung",
-  "contact": "IG @kopimat", "npwp": "", "header": "Buka setiap hari 08.00-23.00",
+{ "printLogo": true, "header": "Buka setiap hari 08.00-23.00",
   "footer": "Terima kasih sudah mampir!", "serviceOn": true, "servicePct": 5,
   "taxOn": true, "taxType": "PB1|PPN", "taxPct": 10, "priceIncludesTax": false, "roundTo100": true,
   "showCashier": true, "showOrderType": true, "showAddons": true }
@@ -194,7 +196,7 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 | GET | `/orders/:id` | | `{ order, items, payments, events }` |
 | POST | `/orders/:id/void` | `{ reason }` | detail order |
 | POST | `/orders/:id/refund` | `{ amount, reason }` | detail order |
-| POST | `/settings/receipt/logo` | multipart, field `file` (PNG/JPEG/WebP, maks 512 KB) | `{ logoUrl }` |
+| POST | `/settings/outlet/logo` | multipart, field `file` (PNG/JPEG/WebP, maks 512 KB) | `{ logoUrl }` (dulu `/settings/receipt/logo`) |
 
 `OrderRow = { id, number, deviceCode, employeeName, orderType, table, total, status: paid|voided|refunded, flags, paidAt }`.
 
@@ -262,3 +264,95 @@ Semua endpoint di bawah memakai token pemilik. Teks error dalam Bahasa Indonesia
 - Kode error baru: `TABLE_NAME_TAKEN` (409), `CATEGORY_IN_USE` (409).
 - Karyawan tidak dihapus, hanya dinonaktifkan (`PATCH /employees/:id { active: false }`), supaya riwayat transaksi tetap menunjuk ke orangnya. Nama dan peran bisa diubah lewat endpoint yang sama.
 - Perangkat: `GET /devices` dan `DELETE /devices/:id` dipakai halaman Perangkat di dashboard.
+
+## Profil outlet, add-on bersama, diskon (2026-12-02)
+
+Semua endpoint di bawah memakai token pemilik. Migrasi backend `0003_outlet_addons_discounts`.
+
+### Profil outlet
+
+Identitas outlet dipisah dari pengaturan struk. `ReceiptSettings` **tidak lagi** berisi `logoUrl`, `name`, `address`, `contact`, `npwp`; migrasi memindahkan nilai lama ke profil outlet (`contact` lama menjadi `social`).
+
+| Method | Path | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/settings/outlet` | | `OutletProfile` (belum pernah disimpan = nama tenant, sisanya kosong) |
+| PUT | `/settings/outlet` | `OutletProfile` | `OutletProfile` (dirapikan: spasi dibuang, email huruf kecil) |
+| POST | `/settings/outlet/logo` | multipart, field `file` (PNG/JPEG/WebP, maks 512 KB) | `{ logoUrl }` (menggantikan `/settings/receipt/logo`) |
+
+```json
+{ "name": "Kopi Mat", "address": "Jl. Contoh No. 12, Bandung", "phone": "0812-0000-0000",
+  "social": "IG @kopimat", "email": "", "npwp": "", "logoUrl": null }
+```
+
+- `name` 1 sampai 60 karakter (frontend membatasi 32 agar muat satu baris struk), wajib (`422 NAME_REQUIRED` bila kosong). Menyimpan profil juga mengganti nama tenant dan outlet (v1: satu outlet per tenant).
+- Struk mencetak: nama, alamat, `phone · social`, `NPWP <npwp>`, lalu `ReceiptSettings.header`. `email` tidak dicetak.
+
+`ReceiptSettings` sekarang:
+
+```json
+{ "printLogo": true, "header": "Buka setiap hari 08.00-23.00", "footer": "Terima kasih sudah mampir!",
+  "serviceOn": true, "servicePct": 5, "taxOn": true, "taxType": "PB1|PPN", "taxPct": 10,
+  "priceIncludesTax": false, "roundTo100": true, "showCashier": true, "showOrderType": true, "showAddons": true }
+```
+
+`GET /settings/receipt` yang belum pernah disimpan mengembalikan nilai bawaan (bukan 404).
+
+### Add-on bersama
+
+Satu daftar add-on dipakai banyak menu. Add-on per menu (`menuItems[].addons`) tetap ada untuk add-on khusus satu menu.
+
+| Method | Path | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/addons` | | `SharedAddon[]` (belum dihapus, urut `sort`, lalu `name`) |
+| POST | `/addons` | `{ name, price, available?, sort? }` | `SharedAddon` (201) |
+| PATCH | `/addons/:id` | `{ name?, price?, available?, sort? }` | `SharedAddon` |
+| DELETE | `/addons/:id` | | `{ ok: true }` (soft delete) |
+
+`SharedAddon = { id, name, price, available, sort, deleted, updatedAt }`. `name` 1 sampai 60, `price` rupiah >= 0, `sort` kosong saat tambah = paling akhir.
+
+- `menuItems[].addonIds: string[]` (default `[]`) menunjuk add-on bersama. POST/PATCH `/menu-items` menerima `addonIds` (maks 50). Server membuang id kembar dan menolak id yang tidak ada atau sudah dihapus (`422 ADDON_NOT_FOUND`).
+- Kasir menawarkan add-on bersama yang `available && !deleted` (urut `sort`), lalu add-on khusus menu. Id yang sudah dihapus diabaikan.
+- Di order, add-on bersama dicatat seperti add-on biasa: `{ addonId: <id add-on bersama>, name, price, isCustom: false }` (nama dan harga disalin).
+
+### Diskon
+
+| Method | Path | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/discounts` | | `Discount[]` (belum dihapus, urut `sort`, lalu `name`) |
+| POST | `/discounts` | `{ name, kind, value, scope, maxAmount?, active?, sort? }` | `Discount` (201) |
+| PATCH | `/discounts/:id` | sebagian field di atas | `Discount` |
+| DELETE | `/discounts/:id` | | `{ ok: true }` (soft delete) |
+
+`Discount = { id, name, kind: "percent"|"amount", value, scope: "order"|"item", maxAmount: number|null, active, sort, deleted, updatedAt }`.
+
+- `name` 1 sampai 40 (tercetak di struk). `percent`: `value` 1 sampai 100. `amount`: `value` rupiah >= 1. Di luar itu `422 INVALID_DISCOUNT`.
+- `maxAmount` hanya untuk `percent` (batas potongan); untuk `amount` server selalu menyimpan `null`.
+- `scope=item`: dipilih per baris pesanan. `scope=order`: dipilih untuk seluruh pesanan. `active=false`: tidak tampil di kasir.
+
+Rumus potongan (identik FE `src/domain/entities/discount.ts` dan BE `src/modules/discounts/domain/discount.ts`):
+
+```
+potongan(d, base) = base <= 0 ? 0 : min(base, min(kind=percent ? round(base * value / 100) : value, maxAmount ?? ∞))
+item.discount  = potongan(diskon item, (unitPrice + addonSum) * qty)
+order.discount = potongan(diskon pesanan, jumlah lineTotal)   // setelah diskon item
+```
+
+Lalu rumus hitung biasa: `subtotal = jumlah lineTotal - order.discount`, service dari subtotal, pajak dari subtotal + service.
+
+Payload `order.paid` (field opsional baru):
+- `order.discountName`, `order.discountId`: nama diskon pesanan (disalin) dan id master; `discountId = null` untuk diskon manual kasir.
+- `items[].discountName`, `items[].discountId`: sama, untuk diskon item.
+
+Server menolak (`rejected`) bila: `items[].discount` melebihi `(unitPrice + addonSum) * qty`, `order.discount` melebihi jumlah `lineTotal`, atau diskon > 0 tanpa `discountName`.
+
+Siapa boleh: semua kasir boleh memakai diskon master dan diskon manual, tanpa PIN (default, sama seperti ubah harga). Potongan tercatat di order dan `DashboardSummary.review.discountTotal` (diskon item + pesanan).
+
+Struk: diskon item dicetak di bawah barisnya (`Diskon <nama>  -5.000`), lalu `Subtotal` (sebelum diskon pesanan), `Diskon <nama>  -X`, service, pajak, pembulatan, total.
+
+### Tambahan `/sync/pull`
+
+- `outletProfile: OutletProfile`, selalu dikirim penuh.
+- `addons: SharedAddon[]` dan `discounts: Discount[]`, perubahan sejak `since` (yang dihapus dikirim `deleted: true`).
+- `receiptSettings` selalu terisi (nilai bawaan bila belum pernah disimpan).
+
+Kode error baru: `NAME_REQUIRED`, `ADDON_NOT_FOUND`, `INVALID_DISCOUNT` (422).
