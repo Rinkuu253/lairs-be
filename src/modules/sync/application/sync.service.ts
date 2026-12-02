@@ -12,6 +12,9 @@ import type { OutletProfileRepository, PaymentSettingsRepository, ReceiptSetting
 import { defaultOutletProfile } from '../../settings/domain/outlet-profile'
 import { defaultReceiptSettings } from '../../settings/domain/receipt-settings'
 import { defaultPaymentSettings } from '../../settings/domain/payment-settings'
+import type { MembersService } from '../../members/application/members.service'
+import type { MemberRepository } from '../../members/application/ports'
+import { toPublicMember } from '../../members/domain/member'
 import type { TableRepository } from '../../tables/application/ports'
 import { toPublicTable } from '../../tables/domain/table'
 import { detectOrderFlags, validatePaidOrder, type PaidOrder } from '../domain/order'
@@ -51,12 +54,18 @@ export class SyncService {
     private readonly clock: Clock,
     private readonly tables: TableRepository,
     private readonly payments: PaymentSettingsRepository,
-    private readonly master: { addons: AddonRepository; discounts: DiscountRepository; profiles: OutletProfileRepository },
+    private readonly master: {
+      addons: AddonRepository
+      discounts: DiscountRepository
+      profiles: OutletProfileRepository
+      members: MemberRepository
+      memberService: MembersService
+    },
   ) {}
 
   async pull(device: Device, since: Date | null) {
     const now = this.clock.now()
-    const [tenant, cats, items, emps, receiptSettings, tables, paymentSettings, addons, discounts, profile] = await Promise.all([
+    const [tenant, cats, items, emps, receiptSettings, tables, paymentSettings, addons, discounts, profile, members, memberSettings] = await Promise.all([
       this.auth.findTenantById(device.tenantId),
       this.categories.changedSince(device.tenantId, since),
       this.menuItems.changedSince(device.tenantId, since),
@@ -67,6 +76,8 @@ export class SyncService {
       this.master.addons.changedSince(device.tenantId, since),
       this.master.discounts.changedSince(device.tenantId, since),
       this.master.profiles.get(device.tenantId),
+      this.master.members.changedSince(device.tenantId, since),
+      this.master.memberService.settings(device.tenantId),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -82,6 +93,8 @@ export class SyncService {
       discounts: discounts.map(toPublicDiscount),
       tables: tables.map(toPublicTable),
       paymentSettings: paymentSettings ?? defaultPaymentSettings(),
+      members: members.map(toPublicMember),
+      memberSettings,
     }
   }
 
@@ -173,6 +186,15 @@ export class SyncService {
         if (!ok) return this.reject(device, e, 'Shift tidak ditemukan; kirim shift.opened lebih dulu')
         return { id: e.id, status: 'ok' }
       }
+      case 'member.created': {
+        const p = e.payload as Parameters<MembersService['createFromDevice']>[1]
+        if (e.entityId !== p.id) return this.reject(device, e, 'entityId harus sama dengan member id')
+        const r = await this.master.memberService.createFromDevice(device.tenantId, p)
+        if (r.status === 'rejected') return this.reject(device, e, r.reason)
+        const flags = r.status === 'conflict' ? r.flags : undefined
+        await this.repo.recordEntry(this.record(device, e, r.status, flags?.join(',')))
+        return flags ? { id: e.id, status: r.status, flags } : { id: e.id, status: r.status }
+      }
       default:
         return this.reject(device, e, `Tipe entri tidak dikenal: ${String(e.type)}`)
     }
@@ -191,14 +213,16 @@ export class SyncService {
 
     const menuIds = [...new Set(p.items.flatMap((i) => (i.menuItemId ? [i.menuItemId] : [])))]
     const empIds = p.order.employeeId ? [p.order.employeeId] : []
-    const [menu, emps] = await Promise.all([
+    const [menu, emps, memberKnown] = await Promise.all([
       this.menuItems.findManyByIds(device.tenantId, menuIds),
       this.employees.findManyByIds(device.tenantId, empIds),
+      p.order.memberId ? this.master.members.exists(device.tenantId, p.order.memberId) : Promise.resolve(true),
     ])
     const flags = detectOrderFlags(p, {
       receivedAt: this.clock.now(),
       knownMenuItemIds: new Set(menu.filter((m) => !m.deleted).map((m) => m.id)),
       knownEmployeeIds: new Set(emps.map((x) => x.id)),
+      memberKnown,
     })
     const status: SyncResultStatus = flags.length > 0 ? 'conflict' : 'ok'
     await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), p, {

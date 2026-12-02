@@ -14,6 +14,7 @@ export interface OrderListRow {
   employeeName: string | null
   orderType: string
   table: string | null
+  memberName: string | null
   total: number
   status: 'paid' | 'voided' | 'refunded'
   flags: string[]

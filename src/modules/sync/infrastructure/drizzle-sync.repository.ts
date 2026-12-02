@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { orderEvents, orderItems, orders, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
+import { members, orderEvents, orderItems, orders, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
 import type { SyncEntryRecord, SyncRepository } from '../application/ports'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -65,6 +65,9 @@ export class DrizzleSyncRepository implements SyncRepository {
         discount: o.discount ?? 0,
         discountName: o.discountName ?? null,
         discountId: o.discountId ?? null,
+        memberId: o.memberId ?? null,
+        memberName: o.memberId ? (o.memberName ?? null) : null,
+        pointsEarned: o.memberId ? (o.pointsEarned ?? 0) : 0,
         serviceCharge: o.serviceCharge,
         tax: o.tax,
         taxIncluded: o.taxIncluded ?? false,
@@ -98,6 +101,8 @@ export class DrizzleSyncRepository implements SyncRepository {
       await tx.insert(payments).values(
         pays.map((p) => ({ ...p, orderId: o.id, tenantId: meta.tenantId })),
       )
+      // Statistik member berubah: sentuh updated_at agar ikut /sync/pull berikutnya.
+      if (o.memberId) await this.touchMember(tx, meta.tenantId, sql`${o.memberId}::uuid`)
     })
   }
 
@@ -118,7 +123,15 @@ export class DrizzleSyncRepository implements SyncRepository {
     await this.db.transaction(async (tx) => {
       await this.record(tx, entry)
       await tx.insert(orderEvents).values(ev)
+      await this.touchMember(tx, ev.tenantId, sql`(select member_id from orders where id = ${ev.orderId})`)
     })
+  }
+
+  private async touchMember(tx: Tx, tenantId: string, memberId: ReturnType<typeof sql>) {
+    await tx
+      .update(members)
+      .set({ updatedAt: sql`now()` })
+      .where(and(eq(members.tenantId, tenantId), sql`${members.id} = ${memberId}`))
   }
 
   async shiftExists(tenantId: string, shiftId: string) {

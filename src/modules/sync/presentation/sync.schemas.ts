@@ -21,6 +21,9 @@ export const PaidOrderPayload = t.Object({
     discount: t.Optional(NonNeg),
     discountName: t.Optional(Nullable(t.String({ maxLength: 60 }))),
     discountId: t.Optional(Nullable(Uuid)),
+    memberId: t.Optional(Nullable(Uuid)),
+    memberName: t.Optional(Nullable(t.String({ maxLength: 60 }))),
+    pointsEarned: t.Optional(NonNeg),
     serviceCharge: NonNeg,
     tax: NonNeg,
     taxIncluded: t.Optional(t.Boolean()),
@@ -95,12 +98,23 @@ export const ShiftClosedPayload = t.Object({
   difference: t.Integer(),
 })
 
+export const MemberCreatedPayload = t.Object({
+  id: Uuid,
+  name: t.String({ minLength: 1, maxLength: 60 }),
+  phone: t.String({ minLength: 6, maxLength: 20 }),
+  email: t.Optional(Nullable(t.String({ maxLength: 120 }))),
+  birthDate: t.Optional(Nullable(t.String({ maxLength: 10 }))),
+  note: t.Optional(Nullable(t.String({ maxLength: 200 }))),
+  createdAt: IsoTime,
+})
+
 export const EntryType = t.Union([
   t.Literal('order.paid'),
   t.Literal('order.voided'),
   t.Literal('order.refunded'),
   t.Literal('shift.opened'),
   t.Literal('shift.closed'),
+  t.Literal('member.created'),
 ])
 
 /**
@@ -127,6 +141,7 @@ const payloadCheckers = {
   'order.refunded': TypeCompiler.Compile(OrderEventPayload),
   'shift.opened': TypeCompiler.Compile(ShiftOpenedPayload),
   'shift.closed': TypeCompiler.Compile(ShiftClosedPayload),
+  'member.created': TypeCompiler.Compile(MemberCreatedPayload),
 }
 
 export const payloadErrors = (type: Static<typeof EntryType>, payload: unknown): string | null => {

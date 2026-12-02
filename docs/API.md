@@ -356,3 +356,73 @@ Struk: diskon item dicetak di bawah barisnya (`Diskon <nama>  -5.000`), lalu `Su
 - `receiptSettings` selalu terisi (nilai bawaan bila belum pernah disimpan).
 
 Kode error baru: `NAME_REQUIRED`, `ADDON_NOT_FOUND`, `INVALID_DISCOUNT` (422).
+
+## Member pelanggan (2026-12-02)
+
+Opsional: transaksi tetap sah tanpa member. Migrasi backend `drizzle/0004_members.sql`.
+
+### Member (token pemilik)
+
+| Method | Path | Body / query | Respons `data` |
+|---|---|---|---|
+| GET | `/members?q=` | `q` opsional: cari nama atau no HP (minimal 3 angka) | `Member[]` (belum dihapus, urut nama) |
+| GET | `/members/:id` | | `{ member: Member, orders: MemberOrder[] }` (50 transaksi terakhir) |
+| POST | `/members` | `{ name, phone, email?, birthDate?, note? }` | `Member` (201) |
+| PATCH | `/members/:id` | sebagian field di atas | `Member` |
+| DELETE | `/members/:id` | | `{ ok: true }` (soft delete) |
+| GET | `/settings/member` | | `MemberSettings` |
+| PUT | `/settings/member` | `MemberSettings` | `MemberSettings` |
+
+`Member = { id, name, phone, email|null, birthDate: "YYYY-MM-DD"|null, note|null, points, visitCount, totalSpent, lastVisitAt|null, joinedAt, deleted, updatedAt }`
+
+`MemberOrder = { id, number, paidAt, total, pointsEarned, itemCount, voided, refunded }`
+
+`MemberSettings = { pointsOn: boolean, pointsPerAmount: integer >= 100 }`, bawaan `{ pointsOn: true, pointsPerAmount: 10000 }`.
+
+- `phone` dinormalisasi: angka saja, `+62`/`62` jadi `0`, awalan `8` jadi `08`, harus 9 sampai 15 digit (`422 INVALID_PHONE`). Unik per tenant di antara member yang belum dihapus (`409 MEMBER_PHONE_TAKEN`).
+- Statistik tidak disimpan, dihitung dari `orders` dengan `member_id` yang tidak dibatalkan: `points = jumlah pointsEarned`, `visitCount = jumlah order`, `totalSpent` = rumus omzet dashboard (total tanpa pajak, dikurangi refund proporsional), `lastVisitAt = paidAt terakhir`. Batal order otomatis mengurangi poin.
+- Hapus member: tidak bisa dipilih lagi, poinnya hilang dari daftar; order lama tetap menyimpan `memberName`.
+
+Rumus poin (identik FE `src/domain/entities/member.ts` dan BE `src/modules/members/domain/member.ts`):
+
+```
+pointsEarned = pointsOn && memberId ? floor(order.subtotal / pointsPerAmount) : 0   // subtotal = setelah diskon, sebelum service dan pajak
+```
+
+Penukaran poin belum ada di v1 (dicatat manual, mis. lewat diskon manual).
+
+### Payload `order.paid` (field opsional baru)
+
+- `order.memberId: uuid|null`, `order.memberName: string|null` (disalin, wajib bila ada `memberId`), `order.pointsEarned: integer >= 0` (dihitung perangkat).
+- Ditolak (`rejected`): `memberId` tanpa `memberName`, `pointsEarned > 0` tanpa `memberId`, `pointsEarned > subtotal`.
+- Ditandai (`conflict`, flag `unknown_member`): `memberId` tidak dikenal server (tetap disimpan).
+- Setiap order/batal/refund untuk member menyentuh `members.updated_at`, jadi statistik baru ikut `/sync/pull` berikutnya.
+
+### Entri sinkron baru `member.created`
+
+Kasir boleh mendaftarkan member (bisa offline). Id dibuat perangkat. Entri dikirim lewat outbox sebelum `order.paid` yang memakainya (urutan UUIDv7).
+
+```
+{ id, type: "member.created", entityId: <member id>, createdAt,
+  payload: { id, name (1-60), phone, email?, birthDate?, note?, createdAt } }
+```
+
+- `entityId` harus sama dengan `payload.id`. Id sudah ada: `duplicate`. No HP tidak valid: `rejected`.
+- No HP sudah dipakai member lain: tetap disimpan, status `conflict` flag `member_phone_taken` (pemilik merapikan di dashboard).
+
+### Diskon khusus member
+
+`Discount.membersOnly: boolean` (bawaan `false`), juga di body POST/PATCH `/discounts`. Kasir hanya menampilkan diskon ini bila pesanan punya member, dan melepasnya saat member dilepas. Server tidak menolak order yang memakainya tanpa member (pengaturan bisa berubah saat perangkat offline).
+
+### Tambahan `/sync/pull`
+
+- `members: Member[]`, perubahan sejak `since` (dihapus dikirim `deleted: true`), lengkap dengan statistik.
+- `memberSettings: MemberSettings`, selalu dikirim.
+
+Perangkat menambahkan sendiri order yang belum terkirim ke statistik member dari server, supaya poin tidak "mundur" sebelum antrean terkirim.
+
+### Lain-lain
+
+- `GET /orders` baris punya `memberName`. `GET /orders/:id` membawa `memberId`, `memberName`, `pointsEarned`.
+- Struk: bila ada member, dicetak `Member <nama>`, `Poin didapat +N`, dan `Total poin` (perkiraan perangkat).
+- Kode error baru: `INVALID_PHONE` (422), `MEMBER_PHONE_TAKEN` (409), `INVALID_MEMBER_SETTINGS` (422).

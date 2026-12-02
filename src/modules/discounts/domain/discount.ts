@@ -15,6 +15,8 @@ export interface Discount {
   value: number
   scope: DiscountScope
   maxAmount: number | null
+  /** Hanya tampil di kasir bila transaksi punya member. */
+  membersOnly: boolean
   active: boolean
   sort: number
   deleted: boolean
@@ -28,6 +30,7 @@ export const toPublicDiscount = (d: Discount) => ({
   value: d.value,
   scope: d.scope,
   maxAmount: d.maxAmount,
+  membersOnly: d.membersOnly,
   active: d.active,
   sort: d.sort,
   deleted: d.deleted,

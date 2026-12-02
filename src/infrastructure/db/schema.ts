@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { MemberSettings } from '../../modules/members/domain/member'
 import type { OutletProfile } from '../../modules/settings/domain/outlet-profile'
 import type { PaymentSettings } from '../../modules/settings/domain/payment-settings'
 import type { ReceiptSettings } from '../../modules/settings/domain/receipt-settings'
@@ -175,6 +176,8 @@ export const discounts = pgTable(
     scope: text('scope').notNull(), // order | item
     /** Batas potongan untuk diskon persen; null = tanpa batas. */
     maxAmount: integer('max_amount'),
+    /** Hanya bisa dipakai bila transaksi punya member. */
+    membersOnly: boolean('members_only').notNull().default(false),
     active: boolean('active').notNull().default(true),
     sort: integer('sort').notNull().default(0),
     deleted: boolean('deleted').notNull().default(false),
@@ -183,6 +186,44 @@ export const discounts = pgTable(
   },
   (t) => [index('discounts_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
 )
+
+// ---------- Member ----------
+
+/**
+ * Member pelanggan (opsional di setiap transaksi). Statistik (poin, kunjungan, total belanja)
+ * dihitung dari orders, tidak disimpan di sini. Id boleh dibuat perangkat (daftar offline di kasir).
+ * No HP tidak dibuat unik di database karena dua daftar offline bisa bentrok; dashboard yang menolak.
+ */
+export const members = pgTable(
+  'members',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    /** Dinormalisasi: angka saja, diawali 0 (mis. 081234567890). */
+    phone: text('phone').notNull(),
+    email: text('email'),
+    /** YYYY-MM-DD */
+    birthDate: text('birth_date'),
+    note: text('note'),
+    joinedAt: ts('joined_at').notNull().defaultNow(),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('members_tenant_updated_idx').on(t.tenantId, t.updatedAt),
+    index('members_tenant_phone_idx').on(t.tenantId, t.phone),
+  ],
+)
+
+export const memberSettings = pgTable('member_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  data: jsonb('data').$type<MemberSettings>().notNull(),
+  updatedAt: updatedAt(),
+})
 
 // ---------- Meja ----------
 
@@ -274,6 +315,10 @@ export const orders = pgTable(
     discountName: text('discount_name'),
     /** Diskon master yang dipakai; null untuk diskon manual. */
     discountId: uuid('discount_id'),
+    /** Member transaksi (opsional). Nama disalin agar riwayat tetap terbaca bila member dihapus. */
+    memberId: uuid('member_id'),
+    memberName: text('member_name'),
+    pointsEarned: integer('points_earned').notNull().default(0),
     serviceCharge: integer('service_charge').notNull(),
     tax: integer('tax').notNull(),
     taxIncluded: boolean('tax_included').notNull().default(false),
@@ -290,6 +335,7 @@ export const orders = pgTable(
   (t) => [
     uniqueIndex('orders_tenant_number_uq').on(t.tenantId, t.number),
     index('orders_tenant_paid_idx').on(t.tenantId, t.paidAt),
+    index('orders_tenant_member_idx').on(t.tenantId, t.memberId),
   ],
 )
 

@@ -48,6 +48,9 @@ export interface PaidOrderHeader {
   discount?: number
   discountName?: string | null
   discountId?: string | null
+  memberId?: string | null
+  memberName?: string | null
+  pointsEarned?: number
   serviceCharge: number
   tax: number
   taxIncluded?: boolean
@@ -82,6 +85,9 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
   if (o.orderType === 'online' && o.serviceCharge !== 0) errors.push('pesanan online tidak dikenai service charge')
   if (o.orderType !== 'online' && p.payments.some((x) => x.method === 'ojol'))
     errors.push('metode bayar ojol hanya untuk orderType online')
+  if (o.memberId && !o.memberName?.trim()) errors.push('order.memberId wajib disertai memberName')
+  if (!o.memberId && (o.pointsEarned ?? 0) > 0) errors.push('pointsEarned hanya untuk order dengan member')
+  if ((o.pointsEarned ?? 0) > Math.max(0, o.subtotal)) errors.push('pointsEarned melebihi subtotal')
   if (p.items.length === 0) errors.push('order tanpa item')
   if (p.payments.length === 0) errors.push('order tanpa pembayaran')
 
@@ -131,7 +137,7 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
 /** Penanda konflik (diterima tetapi perlu ditinjau). */
 export const detectOrderFlags = (
   p: PaidOrder,
-  ctx: { receivedAt: Date; knownMenuItemIds: Set<string>; knownEmployeeIds: Set<string> },
+  ctx: { receivedAt: Date; knownMenuItemIds: Set<string>; knownEmployeeIds: Set<string>; memberKnown?: boolean },
 ): string[] => {
   const flags = new Set<string>()
   if (Date.parse(p.order.createdAt) - ctx.receivedAt.getTime() > CLOCK_SKEW_TOLERANCE_MS) flags.add('clock_skew')
@@ -139,5 +145,6 @@ export const detectOrderFlags = (
     if (it.menuItemId && !ctx.knownMenuItemIds.has(it.menuItemId)) flags.add('menu_item_missing')
   }
   if (p.order.employeeId && !ctx.knownEmployeeIds.has(p.order.employeeId)) flags.add('unknown_employee')
+  if (p.order.memberId && ctx.memberKnown === false) flags.add('unknown_member')
   return [...flags]
 }

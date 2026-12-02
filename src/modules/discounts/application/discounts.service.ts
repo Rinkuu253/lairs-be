@@ -9,6 +9,7 @@ export interface DiscountInput {
   value: number
   scope: DiscountScope
   maxAmount?: number | null
+  membersOnly?: boolean
   active?: boolean
   sort?: number
 }
@@ -43,6 +44,7 @@ export class DiscountsService {
       scope: input.scope,
       // batas hanya berarti untuk diskon persen
       maxAmount: input.kind === 'percent' ? (input.maxAmount ?? null) : null,
+      membersOnly: input.membersOnly ?? false,
       active: input.active ?? true,
       sort,
       deleted: false,

@@ -21,6 +21,8 @@ import {
   DrizzleCategoryRepository,
   DrizzleMenuItemRepository,
 } from './modules/menu/infrastructure/drizzle-menu.repository'
+import { MembersService } from './modules/members/application/members.service'
+import { DrizzleMemberRepository, DrizzleMemberSettingsRepository } from './modules/members/infrastructure/drizzle-member.repository'
 import { OrdersService } from './modules/orders/application/orders.service'
 import { DrizzleOrderQueryRepository } from './modules/orders/infrastructure/drizzle-order-query.repository'
 import { SettingsService } from './modules/settings/application/settings.service'
@@ -52,6 +54,8 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const addonRepo = new DrizzleAddonRepository(db)
   const discountRepo = new DrizzleDiscountRepository(db)
   const profileRepo = new DrizzleOutletProfileRepository(db)
+  const memberRepo = new DrizzleMemberRepository(db)
+  const members = new MembersService(memberRepo, new DrizzleMemberSettingsRepository(db), ids, clock)
 
   return {
     config,
@@ -69,6 +73,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
     employees: new EmployeesService(employeeRepo, new Pbkdf2PinHasher(), ids, clock),
     menu: new MenuService(categoryRepo, menuItemRepo, ids, clock, addonRepo),
     discounts: new DiscountsService(discountRepo, ids, clock),
+    members,
     settings: new SettingsService(
       receiptRepo,
       new LocalFileStorage(config.uploadDir, config.publicBaseUrl),
@@ -83,6 +88,8 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
       addons: addonRepo,
       discounts: discountRepo,
       profiles: profileRepo,
+      members: memberRepo,
+      memberService: members,
     }),
     orders: new OrdersService(new DrizzleOrderQueryRepository(db), authRepo, syncRepo, employeeRepo, ids, clock),
     dashboard: new DashboardService(new SqlDashboardQueries(db), authRepo, clock),

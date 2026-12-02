@@ -4,6 +4,7 @@ import { Envelope, ok } from '../../../presentation/http/response'
 import type { DevicesService } from '../../devices/application/devices.service'
 import type { PushResult as PushResultT, SyncService } from '../application/sync.service'
 import { Discount } from '../../discounts/presentation/discounts.routes'
+import { Member, MemberSettings } from '../../members/presentation/members.routes'
 import { Category, MenuItem, SharedAddon } from '../../menu/presentation/menu.routes'
 import { OutletProfile, PaymentSettings, ReceiptSettings } from '../../settings/presentation/settings.routes'
 import { DiningTable } from '../../tables/presentation/tables.routes'
@@ -32,6 +33,8 @@ const PullResponse = t.Object({
   discounts: t.Array(Discount),
   tables: t.Array(DiningTable),
   paymentSettings: PaymentSettings,
+  members: t.Array(Member),
+  memberSettings: MemberSettings,
 })
 
 export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService, devices: DevicesService) =>

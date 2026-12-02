@@ -24,6 +24,7 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
           employeeName: employees.name,
           orderType: orders.orderType,
           table: orders.tableName,
+          memberName: orders.memberName,
           total: orders.total,
           status: statusExpr,
           flags: orders.flags,

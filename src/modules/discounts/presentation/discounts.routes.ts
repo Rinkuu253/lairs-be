@@ -13,6 +13,7 @@ export const Discount = t.Object({
   value: t.Integer(),
   scope: Scope,
   maxAmount: t.Nullable(t.Integer()),
+  membersOnly: t.Boolean(),
   active: t.Boolean(),
   sort: t.Integer(),
   deleted: t.Boolean(),
@@ -24,6 +25,7 @@ const Body = {
   value: t.Integer({ minimum: 1, description: 'Persen (1-100) atau rupiah' }),
   scope: Scope,
   maxAmount: t.Optional(t.Nullable(t.Integer({ minimum: 1, description: 'Batas potongan untuk diskon persen' }))),
+  membersOnly: t.Optional(t.Boolean({ description: 'Hanya bisa dipakai bila transaksi punya member' })),
   active: t.Optional(t.Boolean()),
   sort: t.Optional(t.Integer()),
 }

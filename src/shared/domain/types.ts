@@ -19,6 +19,7 @@ export type SyncEntryType =
   | 'order.refunded'
   | 'shift.opened'
   | 'shift.closed'
+  | 'member.created'
 
 export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
   'order.paid',
@@ -26,6 +27,7 @@ export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
   'order.refunded',
   'shift.opened',
   'shift.closed',
+  'member.created',
 ]
 
 export type SyncResultStatus = 'ok' | 'duplicate' | 'conflict' | 'rejected'

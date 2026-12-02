@@ -8,6 +8,7 @@ import { dashboardRoutes } from './modules/dashboard/presentation/dashboard.rout
 import { discountsRoutes } from './modules/discounts/presentation/discounts.routes'
 import { devicesRoutes } from './modules/devices/presentation/devices.routes'
 import { employeesRoutes } from './modules/employees/presentation/employees.routes'
+import { membersRoutes } from './modules/members/presentation/members.routes'
 import { menuRoutes } from './modules/menu/presentation/menu.routes'
 import { ordersRoutes } from './modules/orders/presentation/orders.routes'
 import { settingsRoutes } from './modules/settings/presentation/settings.routes'
@@ -26,6 +27,7 @@ export const buildApp = (c: Container) => {
     .use(menuRoutes(auth, c.menu))
     .use(tablesRoutes(auth, c.tables))
     .use(discountsRoutes(auth, c.discounts))
+    .use(membersRoutes(auth, c.members))
     .use(settingsRoutes(auth, c.settings))
     .use(syncRoutes(auth, c.sync, c.devices))
     .use(ordersRoutes(auth, c.orders))
