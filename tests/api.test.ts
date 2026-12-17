@@ -137,11 +137,11 @@ describe('master data', () => {
     expect(negative.status).toBe(400)
     expect(negative.json.error.code).toBe('VALIDATION_ERROR')
 
-    const kasir = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'Rina', role: 'kasir', pin: '1234' } })
+    const kasir = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'Rina', role: 'kasir', pin: '284613' } })
     expect(kasir.status).toBe(201)
     expect(kasir.json.data.pinHash).toBeUndefined()
     s.kasirId = kasir.json.data.id
-    const spv = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'Dodi', role: 'supervisor', pin: '9999' } })
+    const spv = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'Dodi', role: 'supervisor', pin: '907153' } })
     s.spvId = spv.json.data.id
 
     const badPin = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'X', role: 'kasir', pin: '12' } })
@@ -211,7 +211,7 @@ describe('perangkat dan sinkronisasi', () => {
     expect(d.discounts).toEqual([])
     const rina = d.employees.find((e: any) => e.id === s.kasirId)
     // PIN bisa diverifikasi offline dengan rumus yang sama (WebCrypto)
-    expect(await derivePinHash('1234', rina.pinSalt)).toBe(rina.pinHash)
+    expect(await derivePinHash('284613', rina.pinSalt)).toBe(rina.pinHash)
     s.cursor = d.cursor
 
     const again = await h.call('GET', `/api/v1/sync/pull?since=${encodeURIComponent(new Date(Date.now() + 60_000).toISOString())}`, {

@@ -80,7 +80,7 @@ beforeAll(async () => {
     body: { categoryId: cat.json.data.id, name: 'Kopi Susu', price: 20000 },
   })
   s.menu = menu.json.data
-  const kasir = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'Rina', role: 'kasir', pin: '2468' } })
+  const kasir = await h.call('POST', '/api/v1/employees', { token: s.token, body: { name: 'Rina', role: 'kasir', pin: '246813' } })
   s.kasirId = kasir.json.data.id
   const dev = await h.call('POST', '/api/v1/devices', { token: s.token, body: { name: 'Kasir depan', code: 'KSR1' } })
   s.deviceId = dev.json.data.device.id

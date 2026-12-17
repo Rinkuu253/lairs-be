@@ -185,7 +185,7 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 
 - `GET /sync/pull` juga mengirim `device: { id, code, name }`. `categories[]` dan `menuItems[]` membawa `updatedAt`. Pakai `cursor` dari respons sebagai `since` berikutnya (cursor sengaja mundur 5 detik, jadi upsert berdasarkan `id`).
 - `Device` = `{ id, name, code, lastSyncAt, createdAt }`.
-- `GET /employees` tidak pernah mengirim `pinHash`/`pinSalt`; itu hanya ada di `/sync/pull`. PIN boleh 4 sampai 6 digit.
+- `GET /employees` tidak pernah mengirim `pinHash`/`pinSalt`; itu hanya ada di `/sync/pull`. PIN wajib 6 digit (keputusan Mat 2026-12-17; sebelumnya 4 sampai 6).
 - `DashboardSummary` tambahan: `orderTypes: [{ orderType, amount, count }]`; `review` juga berisi `refundCount`, `refundAmount`, `discountTotal`, `flaggedCount`; `unsyncedDevices[]` berisi `{ code, name, lastSyncAt }` untuk perangkat yang tidak sinkron lebih dari 15 menit. `deltaPct` bernilai `null` bila periode pembanding kosong. `heatmap.dow`: 0 = Minggu sampai 6 = Sabtu, `hour` jam lokal outlet. Omzet = total order lunas yang tidak dibatalkan, dikurangi refund, termasuk service tetapi **tidak termasuk pajak** (`total - tax`; keputusan Mat 2026-11-30). Berlaku juga untuk `daily[].omzet`, `avgTicket`, `deltaPct`, `customShare`. Rentang maksimal 90 hari.
 - Satu perangkat kasir per outlet (keputusan Mat 2026-11-30); QRIS hanya statis, tanpa QRIS dinamis.
 - Hari bisnis: zona `Asia/Jakarta`, berakhir 04.00. Penjualan 01.30 masuk hari sebelumnya.
@@ -501,7 +501,11 @@ Setelah `POST /auth/register`, tenant belum punya karyawan sehingga belum ada ya
 | POST | `/onboarding/complete` | | `{ onboardedAt }` |
 
 - `progress = { ownerPin, outletProfile, device, menu, employees }` (boolean): PIN pemilik ada, profil outlet punya alamat atau telepon, ada perangkat aktif, ada menu, ada karyawan aktif selain pemilik. Dipakai untuk melanjutkan onboarding.
-- `PUT /onboarding/owner` idempoten: membuat karyawan `pemilik` bila belum ada, selain itu mengganti nama dan PIN-nya. PIN 4 sampai 6 digit (frontend memakai 4 digit). Ikut ke perangkat lewat `/sync/pull`.
+- `PUT /onboarding/owner` idempoten: membuat karyawan `pemilik` bila belum ada, selain itu mengganti nama dan PIN-nya. PIN 6 digit. Ikut ke perangkat lewat `/sync/pull`.
 - `POST /onboarding/complete` ditolak `422 OWNER_PIN_REQUIRED` bila belum ada PIN pemilik. Memanggil ulang mengembalikan waktu yang sama.
 - Langkah lain memakai endpoint biasa: profil outlet `PUT /settings/outlet`, perangkat `POST /devices`, menu `/categories` + `/menu-items`, karyawan `POST /employees`, metode bayar `PUT /settings/payment`.
 - Frontend: ganti akun kafe (tenant lain atau mode lain) mengosongkan data kerja lokal di perangkat (menu, karyawan, transaksi, antrean, keranjang, pajak lokal, absensi, rekap kas). Pengaturan printer, bahasa, dan tema tetap.
+
+## PIN 6 digit (2026-12-17)
+
+Semua PIN karyawan (`POST/PATCH /employees`, `PUT /onboarding/owner`) wajib tepat 6 digit angka; 4 digit ditolak `400`. Frontend juga menolak PIN mudah ditebak (semua angka sama, atau berurutan seperti 123456/654321). PIN lama 4 digit di server tidak ada (belum ada karyawan saat perubahan); di mode lokal, akun demo memakai PIN contoh 6 digit yang baru.

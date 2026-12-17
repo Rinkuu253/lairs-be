@@ -12,7 +12,7 @@ const Employee = t.Object({
   active: t.Boolean(),
   updatedAt: t.String(),
 })
-const Pin = t.String({ pattern: PIN_PATTERN, description: 'PIN 4-6 digit; server hanya menyimpan hash' })
+const Pin = t.String({ pattern: PIN_PATTERN, description: 'PIN 6 digit; server hanya menyimpan hash' })
 
 export const employeesRoutes = (auth: ReturnType<typeof authPlugin>, svc: EmployeesService) =>
   new Elysia({ prefix: '/employees', tags: ['Karyawan'] })
@@ -29,7 +29,7 @@ export const employeesRoutes = (auth: ReturnType<typeof authPlugin>, svc: Employ
       owner: true,
       body: t.Object({ name: t.String({ minLength: 1, maxLength: 60 }), role: Role, pin: Pin }),
       response: { 201: Envelope(Employee), ...Errors(400, 401) },
-      detail: { summary: 'Tambah karyawan dengan PIN', description: 'PIN polos 4 sampai 6 digit; server menyimpan hash PBKDF2 + salt. Peran: kasir, supervisor, pemilik.' },
+      detail: { summary: 'Tambah karyawan dengan PIN', description: 'PIN polos 6 digit; server menyimpan hash PBKDF2 + salt. Peran: kasir, supervisor, pemilik.' },
     })
     .patch('/:id', async ({ owner, params, body }) => ok(await svc.update(owner.tenantId, params.id, body)), {
       owner: true,

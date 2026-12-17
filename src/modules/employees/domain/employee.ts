@@ -30,4 +30,4 @@ export const toDeviceEmployee = (e: Employee) => ({
   active: e.active,
 })
 
-export const PIN_PATTERN = '^[0-9]{4,6}$'
+export const PIN_PATTERN = '^[0-9]{6}$'

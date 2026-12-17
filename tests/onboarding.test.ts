@@ -30,13 +30,13 @@ describe('onboarding pemilik', () => {
   })
 
   test('PIN pemilik idempoten, ikut sync pull, lalu selesai', async () => {
-    const bad = await h.call('PUT', '/api/v1/onboarding/owner', { token, body: { name: 'Ani', pin: '12a4' } })
+    const bad = await h.call('PUT', '/api/v1/onboarding/owner', { token, body: { name: 'Ani', pin: '1234' } })
     expect(bad.status).toBe(400)
 
-    const a = await h.call('PUT', '/api/v1/onboarding/owner', { token, body: { name: 'Ani', pin: '2468' } })
+    const a = await h.call('PUT', '/api/v1/onboarding/owner', { token, body: { name: 'Ani', pin: '246813' } })
     expect(a.status).toBe(200)
     expect(a.json.data.role).toBe('pemilik')
-    const b = await h.call('PUT', '/api/v1/onboarding/owner', { token, body: { name: 'Ani S', pin: '1357' } })
+    const b = await h.call('PUT', '/api/v1/onboarding/owner', { token, body: { name: 'Ani S', pin: '135792' } })
     expect(b.json.data.id).toBe(a.json.data.id)
     expect(b.json.data.name).toBe('Ani S')
 

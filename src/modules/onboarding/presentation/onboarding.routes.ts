@@ -37,7 +37,7 @@ export const onboardingRoutes = (auth: ReturnType<typeof authPlugin>, svc: Onboa
       owner: true,
       body: t.Object({
         name: t.String({ minLength: 1, maxLength: 60 }),
-        pin: t.String({ pattern: PIN_PATTERN, description: 'PIN 4-6 digit; server hanya menyimpan hash' }),
+        pin: t.String({ pattern: PIN_PATTERN, description: 'PIN 6 digit; server hanya menyimpan hash' }),
       }),
       response: { 200: Envelope(Employee), ...Errors(400, 401) },
       detail: {
