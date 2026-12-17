@@ -5,7 +5,13 @@ import * as schema from './schema'
 export type Database = PostgresJsDatabase<typeof schema>
 
 export const createDatabase = (url: string) => {
-  const sql = postgres(url, { max: 10, onnotice: () => {} })
+  // Pooler mode transaksi (mis. Supabase port 6543) tidak mendukung prepared statement.
+  const transactionPooler = /:6543\//.test(url) || process.env.DATABASE_PREPARE === 'false'
+  const sql = postgres(url, {
+    max: Number(process.env.DATABASE_POOL_MAX ?? 10),
+    prepare: !transactionPooler,
+    onnotice: () => {},
+  })
   const db = drizzle(sql, { schema, casing: 'snake_case' })
   return { db, close: () => sql.end() }
 }
