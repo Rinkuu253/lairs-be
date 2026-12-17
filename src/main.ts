@@ -1,4 +1,4 @@
-import { buildApp } from './app'
+import { buildApp } from './create-app'
 import { loadConfig } from './config/env'
 import { buildContainer } from './container'
 import { createDatabase } from './infrastructure/db/client'

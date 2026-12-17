@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { buildApp } from '../src/app'
+import { buildApp } from '../src/create-app'
 import { loadConfig } from '../src/config/env'
 import { buildContainer } from '../src/container'
 import { createDatabase } from '../src/infrastructure/db/client'
