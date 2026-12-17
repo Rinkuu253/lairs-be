@@ -19,7 +19,7 @@ export const ordersRoutes = (auth: ReturnType<typeof authPlugin>, svc: OrdersSer
         limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
       }),
       response: { ...Errors(400, 401, 422) },
-      detail: { summary: 'Daftar transaksi', description: 'Per hari bisnis, terbaru dulu, dengan status paid/voided/refunded.' },
+      detail: { summary: 'Daftar transaksi', description: 'Per hari bisnis, terbaru dulu, dengan status paid/voided/refunded dan `flags` (mis. `saved_order_paid_twice` = pesanan tersimpan yang sama sudah dibayar lewat order lain, kemungkinan dobel).' },
     })
     .get('/:id', async ({ owner, params }) => ok(await svc.detail(owner.tenantId, params.id)), {
       owner: true,
@@ -31,15 +31,22 @@ export const ordersRoutes = (auth: ReturnType<typeof authPlugin>, svc: OrdersSer
       ok(await svc.addEvent(owner.tenantId, params.id, 'void', body)), {
       owner: true,
       params: Id,
-      body: t.Object({ reason: t.String({ minLength: 1, maxLength: 200 }) }),
-      response: { ...Errors(400, 401, 404, 409) },
-      detail: { summary: 'Batalkan transaksi', description: 'Dicatat sebagai event; order asal tidak diubah. Membatalkan dua kali dijawab `409 ALREADY_VOIDED`.' },
+      body: t.Object({
+        reason: t.String({ minLength: 1, maxLength: 200 }),
+        approvedBy: t.Optional(t.Nullable(t.String({ format: 'uuid', description: 'Karyawan (pemilik/supervisor) yang menyetujui, yaitu yang masuk area kelola dengan PIN' }))),
+      }),
+      response: { ...Errors(400, 401, 403, 404, 409) },
+      detail: { summary: 'Batalkan transaksi (void)', description: 'Dicatat sebagai event (siapa: `approvedBy`, kapan: `createdAt`, alasan wajib); order asal tidak diubah. Order batal tidak dihitung di omzet, laporan, maupun poin member, dan dikirim ke semua perangkat lewat `voidedOrders` di `/sync/pull`. `approvedBy` kasir/nonaktif ditolak `403 APPROVER_NOT_ALLOWED`. Membatalkan dua kali dijawab `409 ALREADY_VOIDED`.' },
     })
     .post('/:id/refund', async ({ owner, params, body }) =>
       ok(await svc.addEvent(owner.tenantId, params.id, 'refund', body)), {
       owner: true,
       params: Id,
-      body: t.Object({ amount: t.Integer({ minimum: 1 }), reason: t.String({ minLength: 1, maxLength: 200 }) }),
-      response: { ...Errors(400, 401, 404, 409, 422) },
+      body: t.Object({
+        amount: t.Integer({ minimum: 1 }),
+        reason: t.String({ minLength: 1, maxLength: 200 }),
+        approvedBy: t.Optional(t.Nullable(t.String({ format: 'uuid' }))),
+      }),
+      response: { ...Errors(400, 401, 403, 404, 409, 422) },
       detail: { summary: 'Refund sebagian', description: 'Total refund tidak boleh melebihi total bayar (`422 INVALID_AMOUNT`).' },
     })

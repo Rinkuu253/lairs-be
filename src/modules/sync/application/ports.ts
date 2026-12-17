@@ -56,6 +56,8 @@ export interface SyncRepository {
   recordEntry(entry: SyncEntryRecord): Promise<void>
   orderExists(tenantId: string, orderId: string): Promise<boolean>
   orderNumberTaken(tenantId: string, number: string): Promise<boolean>
+  otherOrderForSavedOrder(tenantId: string, savedOrderId: string, exceptOrderId: string): Promise<string | null>
+  voidedSince(tenantId: string, since: Date | null): Promise<{ orderId: string; voidedAt: string; reason: string }[]>
   insertPaidOrder(
     entry: SyncEntryRecord,
     data: PaidOrder,

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
 import { members, orderEvents, orderItems, orders, orderTaxes, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
 import type { SyncEntryRecord, SyncRepository } from '../application/ports'
@@ -37,6 +37,32 @@ export class DrizzleSyncRepository implements SyncRepository {
     return !!r
   }
 
+  /** Order lain yang belum dibatalkan dan membayar pesanan tersimpan yang sama. */
+  async otherOrderForSavedOrder(tenantId: string, savedOrderId: string, exceptOrderId: string) {
+    const [r] = await this.db
+      .select({ number: orders.number })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.tenantId, tenantId),
+          eq(orders.savedOrderId, savedOrderId),
+          ne(orders.id, exceptOrderId),
+          sql`not exists (select 1 from ${orderEvents} e where e.order_id = ${orders.id} and e.type = 'void')`,
+        ),
+      )
+      .limit(1)
+    return r?.number ?? null
+  }
+
+  /** Order yang dibatalkan (dari perangkat mana pun atau dashboard) sejak waktu itu. */
+  async voidedSince(tenantId: string, since: Date | null) {
+    const rows = await this.db
+      .select({ orderId: orderEvents.orderId, voidedAt: orderEvents.createdAt, reason: orderEvents.reason })
+      .from(orderEvents)
+      .where(and(eq(orderEvents.tenantId, tenantId), eq(orderEvents.type, 'void'), since ? gt(orderEvents.receivedAt, since) : undefined))
+    return rows.map((r) => ({ ...r, voidedAt: r.voidedAt.toISOString() }))
+  }
+
   async orderNumberTaken(tenantId: string, number: string) {
     const [r] = await this.db
       .select({ id: orders.id })
@@ -70,6 +96,7 @@ export class DrizzleSyncRepository implements SyncRepository {
         memberId: o.memberId ?? null,
         memberName: o.memberId ? (o.memberName ?? null) : null,
         pointsEarned: o.memberId ? (o.pointsEarned ?? 0) : 0,
+        savedOrderId: o.savedOrderId ?? null,
         serviceCharge: o.serviceCharge,
         tax: o.tax,
         taxIncluded: o.taxIncluded ?? false,

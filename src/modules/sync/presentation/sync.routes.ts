@@ -38,6 +38,10 @@ const PullResponse = t.Object({
   members: t.Array(Member),
   memberSettings: MemberSettings,
   taxRules: t.Array(TaxRule, { description: 'Selalu daftar lengkap aturan pajak hidup; ganti seluruh daftar di perangkat' }),
+  voidedOrders: t.Array(
+    t.Object({ orderId: t.String(), voidedAt: t.String(), reason: t.String() }),
+    { description: 'Order yang dibatalkan sejak `since` (semua bila kosong). Perangkat menandai order lokal batal supaya laporan lokal tidak menghitungnya.' },
+  ),
   savedOrders: t.Array(SavedOrder, { description: 'Tanpa since: yang masih open. Dengan since: yang berubah (status bukan open = hapus dari perangkat)' }),
 })
 

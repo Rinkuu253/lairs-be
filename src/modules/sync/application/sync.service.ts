@@ -89,9 +89,10 @@ export class SyncService {
       this.master.members.changedSince(device.tenantId, since),
       this.master.memberService.settings(device.tenantId),
     ])
-    const [taxRules, savedOrders] = await Promise.all([
+    const [taxRules, savedOrders, voidedOrders] = await Promise.all([
       this.ops.taxes.list(device.tenantId),
       this.ops.savedOrders.changedSince(device.tenantId, since),
+      this.repo.voidedSince(device.tenantId, since),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -112,6 +113,8 @@ export class SyncService {
       /** Selalu daftar lengkap (bukan perubahan saja): ganti seluruh aturan pajak di perangkat. */
       taxRules,
       savedOrders,
+      /** Order yang dibatalkan sejak `since` (dari dashboard atau perangkat lain): tandai batal di salinan lokal. */
+      voidedOrders,
     }
   }
 
@@ -272,6 +275,9 @@ export class SyncService {
       knownEmployeeIds: new Set(emps.map((x) => x.id)),
       memberKnown,
     })
+    // Pesanan tersimpan yang sama sudah dibayar lewat order lain: kemungkinan dobel, tinjau dan void salah satu.
+    if (p.order.savedOrderId && (await this.repo.otherOrderForSavedOrder(device.tenantId, p.order.savedOrderId, p.order.id)))
+      flags.push('saved_order_paid_twice')
     const status: SyncResultStatus = flags.length > 0 ? 'conflict' : 'ok'
     await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), p, {
       tenantId: device.tenantId,

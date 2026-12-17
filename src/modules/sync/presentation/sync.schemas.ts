@@ -24,6 +24,7 @@ export const PaidOrderPayload = t.Object({
     memberId: t.Optional(Nullable(Uuid)),
     memberName: t.Optional(Nullable(t.String({ maxLength: 60 }))),
     pointsEarned: t.Optional(NonNeg),
+    savedOrderId: t.Optional(Nullable(Uuid)),
     serviceCharge: NonNeg,
     tax: NonNeg,
     taxIncluded: t.Optional(t.Boolean()),

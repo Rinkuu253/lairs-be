@@ -51,6 +51,8 @@ export interface PaidOrderHeader {
   memberId?: string | null
   memberName?: string | null
   pointsEarned?: number
+  /** Opsional: pesanan tersimpan yang dibayar lewat order ini. */
+  savedOrderId?: string | null
   serviceCharge: number
   tax: number
   taxIncluded?: boolean

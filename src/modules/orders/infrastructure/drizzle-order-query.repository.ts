@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
 import { devices, employees, orderEvents, orderItems, orders, orderTaxes, payments } from '../../../infrastructure/db/schema'
 import { businessRange, type BusinessDayContext } from '../../../shared/infrastructure/business-day'
@@ -59,6 +59,10 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
       this.db.select().from(orderEvents).where(eq(orderEvents.orderId, id)).orderBy(asc(orderEvents.createdAt)),
       this.db.select().from(orderTaxes).where(eq(orderTaxes.orderId, id)).orderBy(asc(orderTaxes.sort)),
     ])
+    const approverIds = [...new Set(events.flatMap((e) => (e.approvedBy ? [e.approvedBy] : [])))]
+    const approvers = approverIds.length
+      ? await this.db.select({ id: employees.id, name: employees.name }).from(employees).where(and(eq(employees.tenantId, tenantId), inArray(employees.id, approverIds)))
+      : []
     const { tenantId: _t, outletId: _o, tableName, status: _s, ...order } = o.order
     const voided = events.some((e) => e.type === 'void')
     return {
@@ -77,6 +81,7 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
       taxBreakdown: taxes.map((x) => ({ taxId: x.taxRuleId, name: x.name, pct: Number(x.pct), amount: x.amount, included: x.included, isService: x.isService })),
       events: events.map(({ tenantId: _x, ...e }) => ({
         ...e,
+        approvedByName: e.approvedBy ? (approvers.find((a) => a.id === e.approvedBy)?.name ?? null) : null,
         createdAt: e.createdAt.toISOString(),
         receivedAt: e.receivedAt.toISOString(),
       })),

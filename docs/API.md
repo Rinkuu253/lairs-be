@@ -568,8 +568,25 @@ Perilaku perangkat:
 Dengan sampai 5 perangkat menulis bersamaan, aturan yang sudah ada tetap menjaga data:
 - Semua entri `/sync/push` idempoten per `entries[].id` (UUIDv7 dari perangkat); kiriman ganda atau balapan dijawab `duplicate`.
 - Nomor struk memakai kode perangkat (`KSR1-...`, unik per akun), jadi dua perangkat tidak bisa membuat nomor yang sama. Shift dan rekap kas per perangkat.
-- `saved_order.closed` pertama yang menang; penutupan kedua dari perangkat lain dijawab `duplicate`. Catatan: dua perangkat yang membuka pesanan tersimpan yang sama saat offline bisa sama-sama membayarnya; tandanya dua order dengan isi sama. Kasir sebaiknya memanggil pesanan tersimpan hanya di satu perangkat.
+- `saved_order.closed` pertama yang menang; penutupan kedua dari perangkat lain dijawab `duplicate`. Bila nanti pesanan tersimpan dibuka di dua perangkat dan sama-sama dibayar, order kedua ditandai `saved_order_paid_twice` dan bisa di-void dari area kelola (lihat Void transaksi).
 - `member.created` dengan nomor HP yang sudah ada ditandai `conflict` (sudah berlaku).
 - Master data (menu, pajak, karyawan) diubah dari dashboard lewat REST dan tiba di semua perangkat lewat `/sync/pull` (perubahan terakhir menang).
 - Absensi per karyawan: karena satu karyawan hanya aktif di satu perangkat, absen masuk/pulang ganda dari dua perangkat jauh berkurang.
 
+
+## Void transaksi dari area kelola (2026-12-17)
+
+Keputusan Mat 2026-12-17: transaksi yang salah atau dobel dibatalkan (void) dari area kelola, bukan dicegah dengan penguncian. Migrasi `0008_order_saved_order` (kolom `orders.saved_order_id`, indeks).
+
+| Method | Path (token pemilik) | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/orders?from&to&page&limit` | | `{ items: OrderRow[], page, limit, total }` |
+| GET | `/orders/:id` | | `{ order, items, payments, taxBreakdown, events }` |
+| POST | `/orders/:id/void` | `{ reason, approvedBy? }` | detail order (status `voided`) |
+
+- `approvedBy` = id karyawan yang masuk area kelola dengan PIN (pemilik/supervisor aktif). Kasir atau nonaktif: `403 APPROVER_NOT_ALLOWED`. Alasan wajib (1-200 huruf; frontend minimal 3). Void kedua: `409 ALREADY_VOIDED`.
+- Tercatat di `order_events` (siapa `approvedBy`, kapan `createdAt`, alasan, `source: "dashboard"`). `events[]` di detail kini membawa `approvedByName`. Order asal tidak dihapus.
+- Order batal tidak dihitung di omzet dashboard, laporan server, statistik dan poin member (sudah berlaku sebelumnya).
+- `GET /sync/pull` menambah `voidedOrders: [{ orderId, voidedAt, reason }]` (batal sejak `since`; semua bila kosong). Perangkat menandai order lokal `voidedAt`, sehingga laporan, dashboard, dan rekap kas lokal juga tidak menghitungnya.
+- `order.paid` menerima `order.savedOrderId` (opsional): pesanan tersimpan asal order. Bila pesanan tersimpan yang sama sudah dibayar lewat order lain yang belum batal, order baru tetap diterima tetapi berstatus `conflict` dengan flag `saved_order_paid_twice`. Area kelola > Transaksi dan void menampilkannya sebagai "Kemungkinan dobel" (filter "Perlu ditinjau").
+- Catatan: pesanan tersimpan di frontend saat ini masih per perangkat (IndexedDB), jadi dobel lintas perangkat belum bisa terjadi; penanda ini berjaga untuk saat pesanan tersimpan disinkronkan lewat `/saved-orders`.

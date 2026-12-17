@@ -57,6 +57,13 @@
       "when": 1797499075059,
       "tag": "0007_employee_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797499975912,
+      "tag": "0008_order_saved_order",
+      "breakpoints": true
     }
   ]
 }

@@ -350,6 +350,8 @@ export const orders = pgTable(
     memberId: uuid('member_id'),
     memberName: text('member_name'),
     pointsEarned: integer('points_earned').notNull().default(0),
+    /** Pesanan tersimpan yang dibayar lewat order ini; dipakai menandai pesanan tersimpan yang terbayar dua kali. */
+    savedOrderId: uuid('saved_order_id'),
     serviceCharge: integer('service_charge').notNull(),
     tax: integer('tax').notNull(),
     taxIncluded: boolean('tax_included').notNull().default(false),
@@ -367,6 +369,7 @@ export const orders = pgTable(
     uniqueIndex('orders_tenant_number_uq').on(t.tenantId, t.number),
     index('orders_tenant_paid_idx').on(t.tenantId, t.paidAt),
     index('orders_tenant_member_idx').on(t.tenantId, t.memberId),
+    index('orders_tenant_saved_order_idx').on(t.tenantId, t.savedOrderId),
   ],
 )
 
@@ -441,6 +444,7 @@ export const orderEvents = pgTable(
   },
   (t) => [
     index('order_events_order_idx').on(t.orderId),
+    index('order_events_tenant_received_idx').on(t.tenantId, t.receivedAt),
     // satu void per order, juga saat dua perangkat mengirim bersamaan
     uniqueIndex('order_events_one_void_uq').on(t.orderId).where(sql`type = 'void'`),
   ],

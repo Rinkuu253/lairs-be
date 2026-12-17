@@ -32,7 +32,14 @@ export class OrdersService {
   }
 
   /** Batal/refund dari dashboard oleh pemilik. Order asal tidak diubah. */
-  async addEvent(tenantId: string, orderId: string, type: 'void' | 'refund', input: { amount?: number; reason: string }) {
+  async addEvent(tenantId: string, orderId: string, type: 'void' | 'refund', input: { amount?: number; reason: string; approvedBy?: string | null }) {
+    // Siapa yang menyetujui: karyawan yang masuk area kelola dengan PIN. Wajib pemilik/supervisor aktif.
+    if (input.approvedBy) {
+      const [emp] = await this.employees.findManyByIds(tenantId, [input.approvedBy])
+      if (!emp || !emp.active || emp.role === 'kasir') {
+        throw new AppError('APPROVER_NOT_ALLOWED', 'Batal dan refund hanya boleh disetujui pemilik atau supervisor aktif', 403)
+      }
+    }
     const outcome = await applyOrderEvent(
       { repo: this.sync, employees: this.employees },
       {
@@ -44,7 +51,7 @@ export class OrdersService {
           orderId,
           amount: input.amount ?? 0,
           reason: input.reason,
-          approvedBy: null,
+          approvedBy: input.approvedBy ?? null,
           createdAt: this.clock.now().toISOString(),
         },
       },
