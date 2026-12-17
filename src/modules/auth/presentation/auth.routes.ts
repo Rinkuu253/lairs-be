@@ -3,7 +3,11 @@ import type { AuthService } from '../application/auth.service'
 import { Envelope, Errors, ok, OkSchema } from '../../../presentation/http/response'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
 
-const Tenant = t.Object({ id: t.String(), name: t.String() })
+const Tenant = t.Object({
+  id: t.String(),
+  name: t.String(),
+  onboardedAt: t.Nullable(t.String({ description: 'Null = akun baru; frontend menampilkan onboarding pemilik sampai `POST /onboarding/complete`.' })),
+})
 const Owner = t.Object({ id: t.String(), name: t.String(), email: t.String() })
 const AuthSession = t.Object({
   accessToken: t.String(),
@@ -27,7 +31,7 @@ export const authRoutes = (auth: ReturnType<typeof authPlugin>, svc: AuthService
         password: t.String({ minLength: 8, maxLength: 200 }),
       }),
       response: { 201: Envelope(AuthSession), ...Errors(400, 409) },
-      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Langsung mengembalikan sesi login.' },
+      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Belum ada karyawan: `tenant.onboardedAt` bernilai null dan frontend membuka onboarding (PIN pemilik lewat `PUT /onboarding/owner`). Langsung mengembalikan sesi login.' },
     })
     .post('/login', async ({ body }) => ok(await svc.login(body)), {
       body: t.Object({ email: Email, password: t.String({ minLength: 1 }) }),

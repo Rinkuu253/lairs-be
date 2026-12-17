@@ -3,6 +3,8 @@ export interface Tenant {
   name: string
   timezone: string
   businessDayCutoffMinutes: number
+  /** Null sampai pemilik menyelesaikan onboarding. */
+  onboardedAt: Date | null
 }
 
 export interface Owner {

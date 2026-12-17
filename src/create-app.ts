@@ -18,6 +18,7 @@ import { attendanceRoutes } from './modules/attendance/presentation/attendance.r
 import { cashRoutes } from './modules/cash/presentation/cash.routes'
 import { savedOrdersRoutes } from './modules/saved-orders/presentation/saved-orders.routes'
 import { taxesRoutes } from './modules/taxes/presentation/taxes.routes'
+import { onboardingRoutes } from './modules/onboarding/presentation/onboarding.routes'
 import { syncPayloadSchemas } from './modules/sync/presentation/sync.schemas'
 import { authPlugin } from './presentation/http/plugins/auth'
 import { errorHandler } from './presentation/http/plugins/error-handler'
@@ -27,6 +28,7 @@ export const buildApp = (c: Container) => {
 
   const api = new Elysia({ prefix: '/api/v1' })
     .use(authRoutes(auth, c.auth))
+    .use(onboardingRoutes(auth, c.onboarding))
     .use(devicesRoutes(auth, c.devices))
     .use(employeesRoutes(auth, c.employees))
     .use(menuRoutes(auth, c.menu))
@@ -70,6 +72,7 @@ export const buildApp = (c: Container) => {
           },
           tags: [
             { name: 'Auth', description: 'Akun pemilik: daftar kafe, masuk, perbarui token.' },
+            { name: 'Onboarding', description: 'Persiapan akun baru setelah daftar: PIN pemilik, status langkah, tandai selesai.' },
             { name: 'Perangkat', description: 'Perangkat kasir. Satu perangkat aktif per outlet.' },
             { name: 'Sinkronisasi', description: 'Jalur perangkat kasir: tarik master data, kirim antrean outbox.' },
             { name: 'Dashboard', description: 'Ringkasan penjualan.' },

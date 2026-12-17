@@ -41,6 +41,8 @@ import { CashService } from './modules/cash/application/cash.service'
 import { DrizzleCashRepository } from './modules/cash/infrastructure/drizzle-cash.repository'
 import { SavedOrdersService } from './modules/saved-orders/application/saved-orders.service'
 import { DrizzleSavedOrderRepository } from './modules/saved-orders/infrastructure/drizzle-saved-order.repository'
+import { OnboardingService } from './modules/onboarding/application/onboarding.service'
+import { DrizzleOnboardingRepository } from './modules/onboarding/infrastructure/drizzle-onboarding.repository'
 import { TaxesService } from './modules/taxes/application/taxes.service'
 import { DrizzleTaxRuleRepository } from './modules/taxes/infrastructure/drizzle-tax-rule.repository'
 
@@ -88,6 +90,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
     ),
     devices: new DevicesService(deviceRepo, opaque, ids, clock),
     employees: new EmployeesService(employeeRepo, new Pbkdf2PinHasher(), ids, clock),
+    onboarding: new OnboardingService(new DrizzleOnboardingRepository(db), employeeRepo, new Pbkdf2PinHasher(), ids, clock),
     menu: new MenuService(categoryRepo, menuItemRepo, ids, clock, addonRepo),
     discounts: new DiscountsService(discountRepo, ids, clock),
     members,

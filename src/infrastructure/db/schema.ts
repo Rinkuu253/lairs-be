@@ -30,6 +30,8 @@ export const tenants = pgTable('tenants', {
   timezone: text('timezone').notNull().default('Asia/Jakarta'),
   /** Hari bisnis berakhir pada menit ke-N setelah tengah malam (240 = 04.00). */
   businessDayCutoffMinutes: integer('business_day_cutoff_minutes').notNull().default(240),
+  /** Diisi saat pemilik menyelesaikan onboarding (PIN pemilik sudah dibuat). Null = tampilkan onboarding. */
+  onboardedAt: ts('onboarded_at'),
   createdAt: createdAt(),
 })
 

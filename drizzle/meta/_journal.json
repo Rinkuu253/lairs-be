@@ -43,6 +43,13 @@
       "when": 1797489850302,
       "tag": "0005_taxes_attendance_cash_saved",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797495382509,
+      "tag": "0006_onboarding",
+      "breakpoints": true
     }
   ]
 }

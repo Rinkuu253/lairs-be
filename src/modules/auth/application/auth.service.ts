@@ -12,10 +12,23 @@ import { defaultTaxRules } from '../../taxes/domain/tax-rule'
 import { normalizeEmail, type Owner, type Tenant } from '../domain/entities'
 import type { AuthRepository } from './ports'
 
+/** onboardedAt null = akun baru, frontend menampilkan alur onboarding pemilik. */
+export interface TenantView {
+  id: string
+  name: string
+  onboardedAt: string | null
+}
+
+export const toTenantView = (t: Tenant): TenantView => ({
+  id: t.id,
+  name: t.name,
+  onboardedAt: t.onboardedAt ? t.onboardedAt.toISOString() : null,
+})
+
 export interface AuthSession {
   accessToken: string
   refreshToken: string
-  tenant: { id: string; name: string }
+  tenant: TenantView
   owner: { id: string; name: string; email: string }
 }
 
@@ -40,6 +53,7 @@ export class AuthService {
       name: input.cafeName.trim(),
       timezone: 'Asia/Jakarta',
       businessDayCutoffMinutes: 240,
+      onboardedAt: null,
     }
     const owner: Owner = {
       id: this.ids.next(),
@@ -94,7 +108,7 @@ export class AuthService {
     const tenant = await this.repo.findTenantById(owner.tenantId)
     if (!tenant) throw unauthorized()
     return {
-      tenant: { id: tenant.id, name: tenant.name },
+      tenant: toTenantView(tenant),
       owner: { id: owner.id, name: owner.name, email: owner.email },
     }
   }
@@ -113,7 +127,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken: token,
-      tenant: { id: tenant.id, name: tenant.name },
+      tenant: toTenantView(tenant),
       owner: { id: owner.id, name: owner.name, email: owner.email },
     }
   }
