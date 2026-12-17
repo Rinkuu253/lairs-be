@@ -30,8 +30,8 @@ export const authRoutes = (auth: ReturnType<typeof authPlugin>, svc: AuthService
         email: Email,
         password: t.String({ minLength: 8, maxLength: 200 }),
       }),
-      response: { 201: Envelope(AuthSession), ...Errors(400, 409) },
-      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Belum ada karyawan: `tenant.onboardedAt` bernilai null dan frontend membuka onboarding (PIN pemilik lewat `PUT /onboarding/owner`). Langsung mengembalikan sesi login.' },
+      response: { 201: Envelope(AuthSession), ...Errors(400, 403, 409) },
+      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Belum ada karyawan: `tenant.onboardedAt` bernilai null dan frontend membuka onboarding (PIN pemilik lewat `PUT /onboarding/owner`). Langsung mengembalikan sesi login.\n\nBisa dimatikan lewat env `ALLOW_REGISTER=false`: endpoint ini lalu menolak `403 REGISTRATION_CLOSED` (walau frontend dipaksa). Frontend membaca status ini dari `GET /config`.' },
     })
     .post('/login', async ({ body }) => ok(await svc.login(body)), {
       body: t.Object({ email: Email, password: t.String({ minLength: 1 }) }),

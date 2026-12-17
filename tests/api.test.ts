@@ -192,10 +192,6 @@ describe('perangkat dan sinkronisasi', () => {
 
     const dupCode = await h.call('POST', '/api/v1/devices', { token: s.token, body: { name: 'x', code: 'KSR1' } })
     expect(dupCode.status).toBe(409)
-    // satu perangkat kasir per outlet
-    const second = await h.call('POST', '/api/v1/devices', { token: s.token, body: { name: 'Kasir 2', code: 'KSR2' } })
-    expect(second.status).toBe(409)
-    expect(second.json.error.code).toBe('DEVICE_LIMIT_REACHED')
 
     const ownerTokenOnDevice = await h.call('GET', '/api/v1/sync/pull', { token: s.token })
     expect(ownerTokenOnDevice.status).toBe(401)

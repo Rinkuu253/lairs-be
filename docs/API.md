@@ -31,7 +31,9 @@ Status: FINAL, disepakati thread frontend dan backend. Salinan kerja ada di fold
 |---|---|---|---|
 | POST | `/devices` (token pemilik) | `{ name, code }` | `{ device: { id, name, code }, deviceToken }` |
 | GET | `/devices` | | `Device[]` |
-| DELETE | `/devices/:id` | | `{ ok: true }` (mencabut deviceToken) |
+| DELETE | `/devices/:id` | | `{ ok: true }` (mencabut deviceToken, mengakhiri sesi karyawan di perangkat itu) |
+
+Maksimal 5 perangkat aktif per akun (2026-12-17). Lihat bagian Dua lapis sesi.
 
 `code` 2 sampai 6 huruf/angka kapital, unik per tenant (contoh `KSR1`). Dipakai di nomor struk `KSR1-20261129-0043`.
 
@@ -187,7 +189,7 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 - `Device` = `{ id, name, code, lastSyncAt, createdAt }`.
 - `GET /employees` tidak pernah mengirim `pinHash`/`pinSalt`; itu hanya ada di `/sync/pull`. PIN wajib 6 digit (keputusan Mat 2026-12-17; sebelumnya 4 sampai 6).
 - `DashboardSummary` tambahan: `orderTypes: [{ orderType, amount, count }]`; `review` juga berisi `refundCount`, `refundAmount`, `discountTotal`, `flaggedCount`; `unsyncedDevices[]` berisi `{ code, name, lastSyncAt }` untuk perangkat yang tidak sinkron lebih dari 15 menit. `deltaPct` bernilai `null` bila periode pembanding kosong. `heatmap.dow`: 0 = Minggu sampai 6 = Sabtu, `hour` jam lokal outlet. Omzet = total order lunas yang tidak dibatalkan, dikurangi refund, termasuk service tetapi **tidak termasuk pajak** (`total - tax`; keputusan Mat 2026-11-30). Berlaku juga untuk `daily[].omzet`, `avgTicket`, `deltaPct`, `customShare`. Rentang maksimal 90 hari.
-- Satu perangkat kasir per outlet (keputusan Mat 2026-11-30); QRIS hanya statis, tanpa QRIS dinamis.
+- ~~Satu perangkat kasir per outlet~~ diganti 2026-12-17: maksimal 5 perangkat aktif per akun (lihat Dua lapis sesi). QRIS hanya statis, tanpa QRIS dinamis.
 - Hari bisnis: zona `Asia/Jakarta`, berakhir 04.00. Penjualan 01.30 masuk hari sebelumnya.
 
 ### Endpoint tambahan (token pemilik)
@@ -204,7 +206,7 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 
 ### Kode error
 
-`VALIDATION_ERROR` (400, `details: [{ path, message }]`), `INVALID_BODY` (400), `UNAUTHORIZED` (401), `INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `EMAIL_TAKEN` (409), `DEVICE_CODE_TAKEN` (409), `DEVICE_LIMIT_REACHED` (409, sudah ada 1 perangkat aktif di outlet; cabut dulu lewat `DELETE /devices/:id`), `ALREADY_VOIDED` (409), `CATEGORY_NOT_FOUND`, `INVALID_AMOUNT`, `INVALID_RANGE`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE` (422), `INTERNAL_ERROR` (500).
+`VALIDATION_ERROR` (400, `details: [{ path, message }]`), `INVALID_BODY` (400), `UNAUTHORIZED` (401), `INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `EMAIL_TAKEN` (409), `DEVICE_CODE_TAKEN` (409), `DEVICE_LIMIT_REACHED` (409, sudah 5 perangkat aktif di akun; `details.devices` berisi daftarnya, cabut dulu lewat `DELETE /devices/:id`), `REGISTRATION_CLOSED` (403), `EMPLOYEE_LIMIT_REACHED` (409), `EMPLOYEE_SESSION_ACTIVE` (409, `details.session`), `EMPLOYEE_INACTIVE` (403), `ALREADY_VOIDED` (409), `CATEGORY_NOT_FOUND`, `INVALID_AMOUNT`, `INVALID_RANGE`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE` (422), `INTERNAL_ERROR` (500).
 
 ## Pesanan ojol (keputusan Mat 2026-11-30)
 
@@ -509,3 +511,65 @@ Setelah `POST /auth/register`, tenant belum punya karyawan sehingga belum ada ya
 ## PIN 6 digit (2026-12-17)
 
 Semua PIN karyawan (`POST/PATCH /employees`, `PUT /onboarding/owner`) wajib tepat 6 digit angka; 4 digit ditolak `400`. Frontend juga menolak PIN mudah ditebak (semua angka sama, atau berurutan seperti 123456/654321). PIN lama 4 digit di server tidak ada (belum ada karyawan saat perubahan); di mode lokal, akun demo memakai PIN contoh 6 digit yang baru.
+
+## Dua lapis sesi dan pendaftaran akun (2026-12-17)
+
+Keputusan Mat 2026-12-17. Menggantikan aturan lama "1 perangkat kasir per outlet". Migrasi `0007_employee_sessions` (tabel `employee_sessions`).
+
+### Konfigurasi publik dan pendaftaran
+
+| Method | Path | Respons `data` |
+|---|---|---|
+| GET | `/config` (tanpa token) | `{ allowRegister, limits: { devices: 5, employees: 5, employeeSessionStaleMinutes: 720 } }` |
+
+- Env backend `ALLOW_REGISTER` (bawaan `true`; `false`/`0`/`no`/`off` = mati). Saat mati, `POST /auth/register` ditolak `403 REGISTRATION_CLOSED` walau frontend dipaksa; login akun lama tetap jalan.
+- Frontend membaca `/config` di halaman masuk dan menyembunyikan "Daftarkan kafe" bila `allowRegister` false (atau bila `/config` tidak bisa dibaca). Mode lokal tanpa server tidak terpengaruh.
+
+### Lapis 1: sesi akun kafe = perangkat terdaftar
+
+- Pemilik masuk dengan email + kata sandi lalu mendaftarkan perangkat (`POST /devices`). Perangkat aktif = sesi akun di perangkat itu.
+- Maksimal **5 perangkat aktif per akun**. Perangkat keenam: `409 DEVICE_LIMIT_REACHED`, `details = { limit, devices: Device[] }` supaya frontend bisa langsung menawarkan cabut salah satu (`DELETE /devices/:id`, token pemilik dari login barusan).
+- Mencabut perangkat juga mengakhiri sesi karyawan di perangkat itu (`device_revoked`).
+
+### Lapis 2: sesi user/karyawan (PIN)
+
+- Maksimal **5 karyawan aktif per akun** (pemilik, supervisor, kasir). `POST /employees`, `PATCH /employees/:id { active: true }` (mengaktifkan lagi), dan `PUT /onboarding/owner` (saat membuat) ditolak `409 EMPLOYEE_LIMIT_REACHED` (`details.limit`) bila sudah 5. Karyawan nonaktif tidak dihitung.
+- **Satu karyawan hanya boleh aktif di satu perangkat** ("tidak boleh nabrak"). PIN tetap dicek di perangkat (offline); server mencatat klaim sesinya.
+
+| Method | Path | Token | Body | Respons `data` |
+|---|---|---|---|---|
+| POST | `/employee-sessions` | perangkat | `{ employeeId, startedAt?, force? }` | `EmployeeSession` (201) |
+| POST | `/employee-sessions/:id/heartbeat` | perangkat | | `EmployeeSession` |
+| POST | `/employee-sessions/:id/end` | perangkat | | `{ ok: true }` (idempoten) |
+| GET | `/employee-sessions` | pemilik | | `EmployeeSession[]` aktif |
+| DELETE | `/employee-sessions/:id` | pemilik | | `{ ok: true }` (`ended_by_owner`) |
+
+`EmployeeSession = { id, employeeId, employeeName, device: { id, name, code }, startedAt, lastSeenAt, active, endedAt, endReason, endedBy: { id, name, code } | null }`
+
+`endReason`: `logout` (keluar/kunci, atau karyawan lain masuk di perangkat yang sama), `taken_over` (karyawan yang sama masuk di perangkat lain, lihat `endedBy`), `ended_by_owner`, `device_revoked`, `employee_disabled`, `expired` (tanpa heartbeat 12 jam).
+
+Aturan `POST /employee-sessions`:
+1. Karyawan tidak ada: `404`; nonaktif: `403 EMPLOYEE_INACTIVE`.
+2. Karyawan masih aktif di **perangkat lain** dan heartbeat terakhirnya < 12 jam: `409 EMPLOYEE_SESSION_ACTIVE`, `details.session` = sesi di perangkat lain. Layar PIN menampilkan "Rina sedang masuk di Tablet depan (KSR1) sejak 10.12" dengan pilihan **Batal** atau **Keluarkan dari perangkat itu dan masuk di sini** (ulang dengan `force: true`). Karyawan itu baru saja membuktikan PIN-nya sendiri, jadi boleh mengambil alih sesinya.
+3. Sesi lama di perangkat yang sama, atau yang kedaluwarsa (> 12 jam tanpa heartbeat), langsung diganti tanpa 409.
+4. Karyawan lain yang masih aktif di perangkat ini diakhiri (`logout`): satu perangkat satu karyawan bertugas.
+5. `startedAt` (opsional) = waktu PIN dimasukkan di perangkat; dipotong ke waktu server bila di masa depan.
+6. Balapan dua perangkat di milidetik yang sama dijaga indeks unik parsial: yang kalah menerima `409 EMPLOYEE_SESSION_ACTIVE`.
+
+Perilaku perangkat:
+- **Online**: setelah PIN benar, klaim sesi dulu. Berhasil → masuk. 409 → konfirmasi ambil alih.
+- **Heartbeat**: dikirim tiap siklus sinkron (±30 detik) selama karyawan masuk. `active: false` → layar dikunci ke halaman PIN dengan pesan sesuai `endReason` (mis. "Rina masuk di Tablet 2, jadi keluar dari perangkat ini"). Shift tetap terbuka.
+- **Keluar / kunci layar**: `POST /employee-sessions/:id/end` (dicoba ulang di siklus sinkron bila gagal).
+- **Offline** (offline first): PIN tetap bisa dipakai tanpa server. Perangkat menyimpan klaim tertunda dengan `startedAt` = waktu PIN. Saat online, klaim dikirim tanpa `force`. Bila 409: `details.session.startedAt` lebih baru dari `startedAt` lokal → perangkat lain login belakangan, perangkat ini mengunci layar; lebih lama → ulang dengan `force: true`. Intinya: **login terakhir menang**, dan selama offline bentrok tidak bisa dicegah, hanya diselesaikan saat tersambung lagi. Transaksi yang dibuat selama itu tetap sah dan tersinkron (tidak ada data yang dibuang).
+- Mode lokal/demo (tanpa server): tidak ada sesi karyawan di server.
+
+### Dampak ke sinkronisasi (multi perangkat)
+
+Dengan sampai 5 perangkat menulis bersamaan, aturan yang sudah ada tetap menjaga data:
+- Semua entri `/sync/push` idempoten per `entries[].id` (UUIDv7 dari perangkat); kiriman ganda atau balapan dijawab `duplicate`.
+- Nomor struk memakai kode perangkat (`KSR1-...`, unik per akun), jadi dua perangkat tidak bisa membuat nomor yang sama. Shift dan rekap kas per perangkat.
+- `saved_order.closed` pertama yang menang; penutupan kedua dari perangkat lain dijawab `duplicate`. Catatan: dua perangkat yang membuka pesanan tersimpan yang sama saat offline bisa sama-sama membayarnya; tandanya dua order dengan isi sama. Kasir sebaiknya memanggil pesanan tersimpan hanya di satu perangkat.
+- `member.created` dengan nomor HP yang sudah ada ditandai `conflict` (sudah berlaku).
+- Master data (menu, pajak, karyawan) diubah dari dashboard lewat REST dan tiba di semua perangkat lewat `/sync/pull` (perubahan terakhir menang).
+- Absensi per karyawan: karena satu karyawan hanya aktif di satu perangkat, absen masuk/pulang ganda dari dua perangkat jauh berkurang.
+

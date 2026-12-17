@@ -4,6 +4,8 @@ import { Elysia } from 'elysia'
 import { join } from 'node:path'
 import type { Container } from './container'
 import { authRoutes } from './modules/auth/presentation/auth.routes'
+import { configRoutes } from './modules/auth/presentation/config.routes'
+import { employeeSessionsRoutes } from './modules/employee-sessions/presentation/employee-sessions.routes'
 import { dashboardRoutes } from './modules/dashboard/presentation/dashboard.routes'
 import { discountsRoutes } from './modules/discounts/presentation/discounts.routes'
 import { devicesRoutes } from './modules/devices/presentation/devices.routes'
@@ -27,10 +29,12 @@ export const buildApp = (c: Container) => {
   const auth = authPlugin({ accessTokens: c.accessTokens, devices: c.devices })
 
   const api = new Elysia({ prefix: '/api/v1' })
+    .use(configRoutes(c.auth))
     .use(authRoutes(auth, c.auth))
     .use(onboardingRoutes(auth, c.onboarding))
     .use(devicesRoutes(auth, c.devices))
     .use(employeesRoutes(auth, c.employees))
+    .use(employeeSessionsRoutes(auth, c.employeeSessions))
     .use(menuRoutes(auth, c.menu))
     .use(tablesRoutes(auth, c.tables))
     .use(discountsRoutes(auth, c.discounts))
@@ -65,7 +69,9 @@ export const buildApp = (c: Container) => {
               '- Dashboard/pemilik: `Authorization: Bearer <accessToken>` dari `/auth/login`.',
               '- Perangkat kasir: `Authorization: Device <deviceToken>` dari `POST /devices`. Hanya untuk `/sync/*`.',
               '',
-              '**Alur perangkat**: pemilik masuk → daftarkan perangkat → `GET /sync/pull` (menu, karyawan + hash PIN, pengaturan, pajak) → karyawan masuk dengan PIN secara offline → semua kejadian kasir masuk antrean dan dikirim lewat `POST /sync/push`.',
+              '**Alur perangkat**: pemilik masuk → daftarkan perangkat → `GET /sync/pull` (menu, karyawan + hash PIN, pengaturan, pajak) → karyawan masuk dengan PIN (dicek offline) → bila online, klaim sesi karyawan `POST /employee-sessions` → semua kejadian kasir masuk antrean dan dikirim lewat `POST /sync/push`.',
+              '',
+              '**Dua lapis sesi**: (1) sesi akun kafe = perangkat terdaftar, maksimal 5 perangkat aktif per akun; (2) sesi karyawan lewat PIN, maksimal 5 karyawan aktif per akun, dan satu karyawan hanya boleh aktif di satu perangkat (lihat tag Sesi karyawan).',
               '',
               '**Envelope**: sukses `{ data }`, gagal `{ error: { code, message, details? } }`. Uang selalu rupiah bilangan bulat. Waktu ISO 8601. Tanggal laporan = hari bisnis zona outlet yang berakhir pukul 04.00.',
             ].join('\n'),
@@ -73,7 +79,8 @@ export const buildApp = (c: Container) => {
           tags: [
             { name: 'Auth', description: 'Akun pemilik: daftar kafe, masuk, perbarui token.' },
             { name: 'Onboarding', description: 'Persiapan akun baru setelah daftar: PIN pemilik, status langkah, tandai selesai.' },
-            { name: 'Perangkat', description: 'Perangkat kasir. Satu perangkat aktif per outlet.' },
+            { name: 'Perangkat', description: 'Perangkat terdaftar = sesi akun kafe. Maksimal 5 perangkat aktif per akun.' },
+            { name: 'Sesi karyawan', description: 'Sesi user/karyawan (PIN) per perangkat. Satu karyawan hanya aktif di satu perangkat.' },
             { name: 'Sinkronisasi', description: 'Jalur perangkat kasir: tarik master data, kirim antrean outbox.' },
             { name: 'Dashboard', description: 'Ringkasan penjualan.' },
             { name: 'Transaksi', description: 'Daftar dan detail order, batal, refund.' },
@@ -85,7 +92,7 @@ export const buildApp = (c: Container) => {
             { name: 'Pajak', description: 'Pajak dan service per produk, termasuk/di luar harga; laporan pajak.' },
             { name: 'Member', description: 'Member pelanggan opsional dan poin.' },
             { name: 'Meja', description: 'Meja dine-in.' },
-            { name: 'Karyawan', description: 'Karyawan, peran, dan PIN.' },
+            { name: 'Karyawan', description: 'Karyawan (user), peran, dan PIN. Maksimal 5 aktif per akun.' },
             { name: 'Pengaturan', description: 'Struk, metode bayar, profil outlet.' },
           ],
           components: {

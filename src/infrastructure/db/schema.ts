@@ -106,6 +106,32 @@ export const employees = pgTable(
   (t) => [index('employees_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
 )
 
+/**
+ * Sesi karyawan (masuk lewat PIN) di satu perangkat. Satu karyawan hanya boleh punya satu sesi
+ * aktif (ended_at null) di seluruh perangkat akun: dijaga indeks unik parsial.
+ */
+export const employeeSessions = pgTable(
+  'employee_sessions',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    employeeId: uuid('employee_id').notNull().references(() => employees.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    startedAt: ts('started_at').notNull(),
+    lastSeenAt: ts('last_seen_at').notNull(),
+    endedAt: ts('ended_at'),
+    /** logout | taken_over | ended_by_owner | device_revoked | employee_disabled | expired */
+    endReason: text('end_reason'),
+    endedByDeviceId: uuid('ended_by_device_id').references(() => devices.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('employee_sessions_active_uq').on(t.employeeId).where(sql`${t.endedAt} is null`),
+    index('employee_sessions_tenant_active_idx').on(t.tenantId, t.endedAt),
+    index('employee_sessions_device_idx').on(t.deviceId),
+  ],
+)
+
 // ---------- Menu ----------
 
 export const categories = pgTable(

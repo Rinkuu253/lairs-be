@@ -1,5 +1,6 @@
 import type { Clock, IdGenerator, PinHasher } from '../../../shared/application/ports'
-import { unprocessable } from '../../../shared/domain/errors'
+import { AppError, unprocessable } from '../../../shared/domain/errors'
+import { MAX_ACTIVE_EMPLOYEES } from '../../../shared/domain/limits'
 import type { EmployeeRepository } from '../../employees/application/ports'
 import { toAdminEmployee, type Employee } from '../../employees/domain/employee'
 import type { OnboardingRepository } from './ports'
@@ -50,6 +51,9 @@ export class OnboardingService {
         updatedAt: now,
       })
       return toAdminEmployee(updated!)
+    }
+    if ((await this.employees.list(tenantId)).filter((x) => x.active).length >= MAX_ACTIVE_EMPLOYEES) {
+      throw new AppError('EMPLOYEE_LIMIT_REACHED', `Satu akun maksimal ${MAX_ACTIVE_EMPLOYEES} karyawan aktif. Nonaktifkan salah satu dulu.`, 409, { limit: MAX_ACTIVE_EMPLOYEES })
     }
     const e: Employee = {
       id: this.ids.next(),

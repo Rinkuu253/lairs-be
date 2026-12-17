@@ -14,6 +14,14 @@ export const setupApp = async () => {
   await runMigrations(TEST_DB)
   const config = { ...loadConfig(), databaseUrl: TEST_DB, uploadDir: `/tmp/laris-test-uploads-${process.pid}` }
   const app = buildApp(buildContainer(config, db))
+  const call = makeCaller(app)
+  /** App kedua di DB yang sama dengan konfigurasi lain (mis. ALLOW_REGISTER=false), tanpa mengosongkan DB. */
+  const withConfig = (overrides: Partial<typeof config>) => makeCaller(buildApp(buildContainer({ ...config, ...overrides }, db)))
+
+  return { app, db, call, withConfig, close }
+}
+
+const makeCaller = (app: ReturnType<typeof buildApp>) => {
 
   const call = async (method: string, path: string, opts: { body?: unknown; token?: string; device?: string; form?: FormData } = {}) => {
     const headers: Record<string, string> = {}
@@ -37,8 +45,7 @@ export const setupApp = async () => {
     }
     return { status: res.status, json }
   }
-
-  return { app, db, call, close }
+  return call
 }
 
 export const uuid = () => Bun.randomUUIDv7()

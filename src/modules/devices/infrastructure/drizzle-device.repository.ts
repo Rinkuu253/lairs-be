@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { devices, outlets } from '../../../infrastructure/db/schema'
+import { devices, employeeSessions, outlets } from '../../../infrastructure/db/schema'
 import type { DeviceRepository } from '../application/ports'
 
 const publicCols = {
@@ -49,13 +49,21 @@ export class DrizzleDeviceRepository implements DeviceRepository {
   }
 
   async revoke(tenantId: string, id: string, at: Date) {
-    const rows = await this.db
-      .update(devices)
-      // kode dibebaskan agar bisa dipakai perangkat pengganti
-      .set({ revokedAt: at, code: `${id.slice(0, 8)}-revoked` })
-      .where(and(eq(devices.tenantId, tenantId), eq(devices.id, id), isNull(devices.revokedAt)))
-      .returning({ id: devices.id })
-    return rows.length > 0
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(devices)
+        // kode dibebaskan agar bisa dipakai perangkat pengganti
+        .set({ revokedAt: at, code: `${id.slice(0, 8)}-revoked` })
+        .where(and(eq(devices.tenantId, tenantId), eq(devices.id, id), isNull(devices.revokedAt)))
+        .returning({ id: devices.id })
+      if (rows.length === 0) return false
+      // Karyawan yang masih masuk di perangkat ini dibebaskan agar bisa masuk di perangkat lain.
+      await tx
+        .update(employeeSessions)
+        .set({ endedAt: at, endReason: 'device_revoked' })
+        .where(and(eq(employeeSessions.deviceId, id), isNull(employeeSessions.endedAt)))
+      return true
+    })
   }
 
   async touchSync(id: string, at: Date) {

@@ -74,7 +74,7 @@ Selama VPS Biznet belum siap, backend jalan sebagai fungsi serverless di Vercel
 - `DATABASE_URL` memakai pooler Supabase mode **session** (port 5432) dengan role `laris_app`.
   Jangan pakai mode transaksi (6543): query paralel postgres-js (mis. /sync/pull) macet di sana.
   `DATABASE_IDLE_TIMEOUT=10` menutup koneksi menganggur.
-- Env lain: `JWT_SECRET`, `CORS_ORIGINS` (domain frontend Vercel), `PUBLIC_BASE_URL`, `UPLOAD_DIR=/tmp/uploads`, `DATABASE_POOL_MAX=3`, `DATABASE_IDLE_TIMEOUT=10`.
+- Env lain: `JWT_SECRET`, `CORS_ORIGINS` (domain frontend Vercel), `PUBLIC_BASE_URL`, `UPLOAD_DIR=/tmp/uploads`, `DATABASE_POOL_MAX=3`, `DATABASE_IDLE_TIMEOUT=10`, `ALLOW_REGISTER` (bawaan `true`; isi `false` untuk menutup pendaftaran akun kafe baru).
 - Upload logo tidak awet (filesystem fungsi sementara). Abaikan dulu untuk testing.
 - Migrasi: `DATABASE_URL=<url pooler port 5432 atau direct> bun run db:migrate` dari mesin yang bisa menjangkau Supabase,
   atau jalankan isi `drizzle/*.sql` lewat SQL editor Supabase dengan `SET ROLE laris_app;` lalu catat hash-nya di `drizzle.__drizzle_migrations`.

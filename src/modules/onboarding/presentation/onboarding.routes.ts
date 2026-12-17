@@ -39,7 +39,7 @@ export const onboardingRoutes = (auth: ReturnType<typeof authPlugin>, svc: Onboa
         name: t.String({ minLength: 1, maxLength: 60 }),
         pin: t.String({ pattern: PIN_PATTERN, description: 'PIN 6 digit; server hanya menyimpan hash' }),
       }),
-      response: { 200: Envelope(Employee), ...Errors(400, 401) },
+      response: { 200: Envelope(Employee), ...Errors(400, 401, 409) },
       detail: {
         summary: 'Buat atau ganti PIN pemilik',
         description: 'Membuat karyawan berperan `pemilik` (sekali per tenant) atau mengganti nama dan PIN-nya bila sudah ada. Dipakai pemilik untuk masuk ke kasir dan area kelola dengan PIN. Ikut terkirim ke perangkat lewat `/sync/pull`.',

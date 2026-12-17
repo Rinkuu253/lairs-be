@@ -1,10 +1,14 @@
 import type { Clock, IdGenerator, OpaqueTokenService } from '../../../shared/application/ports'
-import { conflict, notFound, unauthorized } from '../../../shared/domain/errors'
+import { AppError, conflict, notFound, unauthorized } from '../../../shared/domain/errors'
 import { toPublicDevice, type Device } from '../domain/device'
 import type { DeviceRepository } from './ports'
 
-/** Keputusan Mat (2026-11-30): satu perangkat kasir per outlet. */
-export const MAX_DEVICES_PER_OUTLET = 1
+import { MAX_ACTIVE_DEVICES } from '../../../shared/domain/limits'
+
+/**
+ * Perangkat terdaftar = sesi akun kafe di perangkat itu. Keputusan Mat 2026-12-17: boleh multi
+ * perangkat, maksimal 5 aktif per akun (menggantikan aturan lama 1 perangkat per outlet).
+ */
 
 export class DevicesService {
   constructor(
@@ -21,10 +25,12 @@ export class DevicesService {
     }
     const outletId = await this.repo.defaultOutletId(tenantId)
     const active = await this.repo.listActive(tenantId)
-    if (active.filter((d) => d.outletId === outletId).length >= MAX_DEVICES_PER_OUTLET) {
-      throw conflict(
+    if (active.length >= MAX_ACTIVE_DEVICES) {
+      throw new AppError(
         'DEVICE_LIMIT_REACHED',
-        `Satu outlet hanya boleh ${MAX_DEVICES_PER_OUTLET} perangkat kasir aktif. Cabut perangkat lama dulu.`,
+        `Akun ini sudah dipakai di ${MAX_ACTIVE_DEVICES} perangkat. Cabut salah satu perangkat lama dulu.`,
+        409,
+        { limit: MAX_ACTIVE_DEVICES, devices: active.map(toPublicDevice) },
       )
     }
     const { token, hash } = this.opaque.generate()

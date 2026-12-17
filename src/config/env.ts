@@ -19,6 +19,15 @@ export interface AppConfig {
   corsOrigins: string[]
   uploadDir: string
   publicBaseUrl: string
+  /** ALLOW_REGISTER: boleh mendaftarkan akun kafe baru lewat `POST /auth/register`. */
+  allowRegister: boolean
+}
+
+/** "false", "0", "no", "off" (huruf besar/kecil bebas) = mati; kosong = pakai bawaan. */
+const flag = (key: string, fallback: boolean) => {
+  const v = process.env[key]?.trim().toLowerCase()
+  if (!v) return fallback
+  return !['false', '0', 'no', 'off'].includes(v)
 }
 
 export const loadConfig = (): AppConfig => ({
@@ -36,4 +45,5 @@ export const loadConfig = (): AppConfig => ({
     .filter(Boolean),
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   publicBaseUrl: process.env.PUBLIC_BASE_URL ?? `http://localhost:${process.env.PORT ?? 3000}`,
+  allowRegister: flag('ALLOW_REGISTER', true),
 })

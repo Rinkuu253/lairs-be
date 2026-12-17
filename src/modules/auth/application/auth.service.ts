@@ -41,9 +41,18 @@ export class AuthService {
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
     private readonly refreshTtlDays: number,
+    private readonly options: { allowRegister: boolean } = { allowRegister: true },
   ) {}
 
+  /** Konfigurasi publik untuk halaman masuk (tanpa login). */
+  publicConfig() {
+    return { allowRegister: this.options.allowRegister }
+  }
+
   async register(input: { cafeName: string; ownerName: string; email: string; password: string }) {
+    if (!this.options.allowRegister) {
+      throw new AppError('REGISTRATION_CLOSED', 'Pendaftaran akun kafe baru sedang ditutup', 403)
+    }
     const email = normalizeEmail(input.email)
     if (await this.repo.findOwnerByEmail(email)) {
       throw conflict('EMAIL_TAKEN', 'Email sudah terdaftar')

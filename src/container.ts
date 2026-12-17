@@ -11,6 +11,8 @@ import { DashboardService } from './modules/dashboard/application/dashboard.serv
 import { SqlDashboardQueries } from './modules/dashboard/infrastructure/sql-dashboard.queries'
 import { DevicesService } from './modules/devices/application/devices.service'
 import { DrizzleDeviceRepository } from './modules/devices/infrastructure/drizzle-device.repository'
+import { EmployeeSessionsService } from './modules/employee-sessions/application/employee-sessions.service'
+import { DrizzleEmployeeSessionRepository } from './modules/employee-sessions/infrastructure/drizzle-employee-session.repository'
 import { EmployeesService } from './modules/employees/application/employees.service'
 import { DrizzleEmployeeRepository } from './modules/employees/infrastructure/drizzle-employee.repository'
 import { MenuService } from './modules/menu/application/menu.service'
@@ -87,9 +89,11 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
       ids,
       clock,
       config.refreshTokenTtlDays,
+      { allowRegister: config.allowRegister },
     ),
     devices: new DevicesService(deviceRepo, opaque, ids, clock),
     employees: new EmployeesService(employeeRepo, new Pbkdf2PinHasher(), ids, clock),
+    employeeSessions: new EmployeeSessionsService(new DrizzleEmployeeSessionRepository(db), employeeRepo, ids, clock),
     onboarding: new OnboardingService(new DrizzleOnboardingRepository(db), employeeRepo, new Pbkdf2PinHasher(), ids, clock),
     menu: new MenuService(categoryRepo, menuItemRepo, ids, clock, addonRepo),
     discounts: new DiscountsService(discountRepo, ids, clock),

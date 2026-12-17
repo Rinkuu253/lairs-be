@@ -28,8 +28,8 @@ export const employeesRoutes = (auth: ReturnType<typeof authPlugin>, svc: Employ
     }, {
       owner: true,
       body: t.Object({ name: t.String({ minLength: 1, maxLength: 60 }), role: Role, pin: Pin }),
-      response: { 201: Envelope(Employee), ...Errors(400, 401) },
-      detail: { summary: 'Tambah karyawan dengan PIN', description: 'PIN polos 6 digit; server menyimpan hash PBKDF2 + salt. Peran: kasir, supervisor, pemilik.' },
+      response: { 201: Envelope(Employee), ...Errors(400, 401, 409) },
+      detail: { summary: 'Tambah karyawan dengan PIN', description: 'PIN polos 6 digit; server menyimpan hash PBKDF2 + salt. Peran: kasir, supervisor, pemilik. Maksimal 5 karyawan aktif per akun: lebih dari itu ditolak `409 EMPLOYEE_LIMIT_REACHED` (nonaktifkan yang lama dulu).' },
     })
     .patch('/:id', async ({ owner, params, body }) => ok(await svc.update(owner.tenantId, params.id, body)), {
       owner: true,
@@ -40,6 +40,6 @@ export const employeesRoutes = (auth: ReturnType<typeof authPlugin>, svc: Employ
         pin: t.Optional(Pin),
         active: t.Optional(t.Boolean()),
       }),
-      response: { 200: Envelope(Employee), ...Errors(400, 401, 404) },
-      detail: { summary: 'Ubah karyawan', description: 'Ubah nama, peran, PIN, atau nonaktifkan (`active: false`). Karyawan tidak dihapus agar riwayat transaksi tetap menunjuk ke orangnya.' },
+      response: { 200: Envelope(Employee), ...Errors(400, 401, 404, 409) },
+      detail: { summary: 'Ubah karyawan', description: 'Ubah nama, peran, PIN, atau nonaktifkan (`active: false`). Karyawan tidak dihapus agar riwayat transaksi tetap menunjuk ke orangnya. Mengaktifkan lagi saat sudah 5 karyawan aktif ditolak `409 EMPLOYEE_LIMIT_REACHED`. Karyawan yang dinonaktifkan saat sedang masuk dikeluarkan dari perangkatnya di heartbeat berikutnya.' },
     })
