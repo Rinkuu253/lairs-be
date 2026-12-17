@@ -39,7 +39,8 @@ Clean architecture, dipotong per fitur (modul). Dependensi selalu mengarah ke da
 ```
 src/
   main.ts                 titik masuk: baca config, buka DB, listen
-  app.ts                  rakit Elysia: CORS, OpenAPI, error handler, semua route di /api/v1
+  index.ts                titik masuk serverless Vercel: export default app (tanpa listen)
+  create-app.ts           rakit Elysia: CORS, OpenAPI, error handler, semua route di /api/v1
   container.ts            composition root: satu-satunya tempat implementasi konkret dirangkai
   config/env.ts           baca environment variable
   shared/
