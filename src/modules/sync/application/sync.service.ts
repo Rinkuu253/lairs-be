@@ -17,9 +17,13 @@ import type { MemberRepository } from '../../members/application/ports'
 import { toPublicMember } from '../../members/domain/member'
 import type { TableRepository } from '../../tables/application/ports'
 import { toPublicTable } from '../../tables/domain/table'
+import type { AttendanceService, ClockInPayload, ClockOutPayload } from '../../attendance/application/attendance.service'
+import type { CashRecordedPayload, CashRemovedPayload, CashService, OpeningCashChangedPayload } from '../../cash/application/cash.service'
+import type { SavedOrderClosedPayload, SavedOrderSavedPayload, SavedOrdersService } from '../../saved-orders/application/saved-orders.service'
+import type { TaxesService } from '../../taxes/application/taxes.service'
 import { detectOrderFlags, validatePaidOrder, type PaidOrder } from '../domain/order'
 import { applyOrderEvent, type OrderEventPayload } from './order-events'
-import type { SyncEntryRecord, SyncRepository } from './ports'
+import type { EntryOutcome, SyncEntryRecord, SyncRepository } from './ports'
 
 export interface PushEntry {
   id: string
@@ -61,6 +65,12 @@ export class SyncService {
       members: MemberRepository
       memberService: MembersService
     },
+    private readonly ops: {
+      taxes: TaxesService
+      attendance: AttendanceService
+      cash: CashService
+      savedOrders: SavedOrdersService
+    },
   ) {}
 
   async pull(device: Device, since: Date | null) {
@@ -79,6 +89,10 @@ export class SyncService {
       this.master.members.changedSince(device.tenantId, since),
       this.master.memberService.settings(device.tenantId),
     ])
+    const [taxRules, savedOrders] = await Promise.all([
+      this.ops.taxes.list(device.tenantId),
+      this.ops.savedOrders.changedSince(device.tenantId, since),
+    ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
       serverTime: now.toISOString(),
@@ -95,6 +109,9 @@ export class SyncService {
       paymentSettings: paymentSettings ?? defaultPaymentSettings(),
       members: members.map(toPublicMember),
       memberSettings,
+      /** Selalu daftar lengkap (bukan perubahan saja): ganti seluruh aturan pajak di perangkat. */
+      taxRules,
+      savedOrders,
     }
   }
 
@@ -195,9 +212,40 @@ export class SyncService {
         await this.repo.recordEntry(this.record(device, e, r.status, flags?.join(',')))
         return flags ? { id: e.id, status: r.status, flags } : { id: e.id, status: r.status }
       }
+      case 'attendance.clock_in':
+        return this.applyOp(device, e, (rec) => this.ops.attendance.clockIn(device, e.payload as ClockInPayload, rec))
+      case 'attendance.clock_out':
+        return this.applyOp(device, e, (rec) => this.ops.attendance.clockOut(device, e.payload as ClockOutPayload, rec))
+      case 'shift.opening_cash_changed':
+        return this.applyOp(device, e, (rec) => this.ops.cash.changeOpeningCash(device, e.payload as OpeningCashChangedPayload, rec))
+      case 'cash.recorded':
+        return this.applyOp(device, e, (rec) => this.ops.cash.recordMovement(device, e.payload as CashRecordedPayload, rec))
+      case 'cash.removed':
+        return this.applyOp(device, e, (rec) => this.ops.cash.removeMovement(device, e.payload as CashRemovedPayload, rec))
+      case 'saved_order.saved':
+        return this.applyOp(device, e, (rec) => this.ops.savedOrders.save(device, e.payload as SavedOrderSavedPayload, rec))
+      case 'saved_order.closed':
+        return this.applyOp(device, e, (rec) => this.ops.savedOrders.close(device, e.payload as SavedOrderClosedPayload, rec))
       default:
         return this.reject(device, e, `Tipe entri tidak dikenal: ${String(e.type)}`)
     }
+  }
+
+  /**
+   * Entri modul lain: payload.id harus sama dengan entityId. Modul menulis data + sync_entries
+   * dalam satu transaksi untuk hasil ok; duplicate dan rejected dicatat di sini.
+   */
+  private async applyOp(
+    device: Device,
+    e: PushEntry,
+    run: (record: (status: 'ok' | 'duplicate' | 'rejected', reason?: string) => SyncEntryRecord) => Promise<EntryOutcome>,
+  ): Promise<PushResult> {
+    const id = (e.payload as { id?: string }).id
+    if (id !== e.entityId) return this.reject(device, e, 'entityId harus sama dengan payload.id')
+    const r = await run((status, reason) => this.record(device, e, status, reason))
+    if (r.status === 'rejected') return this.reject(device, e, r.reason!)
+    if (r.status === 'duplicate') await this.repo.recordEntry(this.record(device, e, 'duplicate'))
+    return { id: e.id, status: r.status }
   }
 
   private async applyPaid(device: Device, e: PushEntry, p: PaidOrder): Promise<PushResult> {

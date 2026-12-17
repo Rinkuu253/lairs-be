@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { outletProfiles, outlets, owners, receiptSettings, refreshTokens, tenants } from '../../../infrastructure/db/schema'
+import { outletProfiles, outlets, owners, receiptSettings, refreshTokens, tenants, taxRules } from '../../../infrastructure/db/schema'
 import type { AuthRepository, NewTenantBundle } from '../application/ports'
 
 export class DrizzleAuthRepository implements AuthRepository {
@@ -32,6 +32,7 @@ export class DrizzleAuthRepository implements AuthRepository {
       await tx.insert(owners).values(b.owner)
       await tx.insert(receiptSettings).values({ tenantId: b.tenant.id, data: b.receiptSettings })
       await tx.insert(outletProfiles).values({ tenantId: b.tenant.id, data: b.outletProfile })
+      if (b.taxRules.length) await tx.insert(taxRules).values(b.taxRules.map(({ menuItemIds: _m, ...r }) => r))
     })
   }
 

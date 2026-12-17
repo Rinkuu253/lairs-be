@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
-import { Envelope, ok } from '../../../presentation/http/response'
+import { Envelope, Errors, ok } from '../../../presentation/http/response'
 import type { DevicesService } from '../../devices/application/devices.service'
 import type { PushResult as PushResultT, SyncService } from '../application/sync.service'
 import { Discount } from '../../discounts/presentation/discounts.routes'
@@ -8,6 +8,8 @@ import { Member, MemberSettings } from '../../members/presentation/members.route
 import { Category, MenuItem, SharedAddon } from '../../menu/presentation/menu.routes'
 import { OutletProfile, PaymentSettings, ReceiptSettings } from '../../settings/presentation/settings.routes'
 import { DiningTable } from '../../tables/presentation/tables.routes'
+import { SavedOrder } from '../../saved-orders/presentation/saved-orders.routes'
+import { TaxRule } from '../../taxes/presentation/taxes.routes'
 import { payloadErrors, PushBody, PushResult } from './sync.schemas'
 
 const PullResponse = t.Object({
@@ -35,6 +37,8 @@ const PullResponse = t.Object({
   paymentSettings: PaymentSettings,
   members: t.Array(Member),
   memberSettings: MemberSettings,
+  taxRules: t.Array(TaxRule, { description: 'Selalu daftar lengkap aturan pajak hidup; ganti seluruh daftar di perangkat' }),
+  savedOrders: t.Array(SavedOrder, { description: 'Tanpa since: yang masih open. Dengan since: yang berubah (status bukan open = hapus dari perangkat)' }),
 })
 
 export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService, devices: DevicesService) =>
@@ -48,8 +52,8 @@ export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService
     }, {
       device: true,
       query: t.Object({ since: t.Optional(t.String({ description: 'cursor dari pull sebelumnya; kosong = semua' })) }),
-      response: { 200: Envelope(PullResponse) },
-      detail: { summary: 'Tarik menu, karyawan (dengan hash PIN), dan pengaturan struk yang berubah' },
+      response: { 200: Envelope(PullResponse), ...Errors(401) },
+      detail: { summary: 'Tarik data untuk perangkat kasir', description: 'Menu, kategori, add-on, diskon, meja, member, karyawan (dengan hash PIN), pengaturan, aturan pajak (`taxRules`, selalu lengkap), dan pesanan tersimpan. Kirim `since` = `cursor` dari pull sebelumnya untuk perubahan saja; upsert berdasarkan id dan hapus yang `deleted`.' },
     })
     .post('/push', async ({ device, body }) => {
       const results: PushResultT[] = new Array(body.entries.length)
@@ -66,6 +70,6 @@ export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService
     }, {
       device: true,
       body: PushBody,
-      response: { 200: Envelope(t.Object({ results: t.Array(PushResult) })) },
-      detail: { summary: 'Kirim antrean outbox; idempoten per entries[].id' },
+      response: { 200: Envelope(t.Object({ results: t.Array(PushResult) })), ...Errors(400, 401) },
+      detail: { summary: 'Kirim antrean outbox perangkat', description: 'Maksimal 100 entri, diproses berurutan, idempoten per `entries[].id`. Hasil per entri: `ok`, `duplicate` (sudah pernah diterima), `conflict` (diterima tetapi ditandai untuk ditinjau, lihat `flags`), atau `rejected` (lihat `reason`; perbaiki lalu kirim entri baru). Payload per tipe ada di skema komponen `*Payload`.\n\nTipe: `order.paid`, `order.voided`, `order.refunded`, `shift.opened`, `shift.closed`, `shift.opening_cash_changed`, `cash.recorded`, `cash.removed`, `attendance.clock_in`, `attendance.clock_out`, `saved_order.saved`, `saved_order.closed`, `member.created`.' },
     })

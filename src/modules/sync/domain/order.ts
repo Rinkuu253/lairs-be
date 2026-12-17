@@ -60,8 +60,20 @@ export interface PaidOrderHeader {
   paidAt: string
 }
 
+/** Satu baris rincian pajak/service yang diterapkan (frontend: TaxLineBreakdown). */
+export interface PaidOrderTax {
+  taxId: string
+  name: string
+  pct: number
+  amount: number
+  included: boolean
+  isService: boolean
+}
+
 export interface PaidOrder {
   order: PaidOrderHeader
+  /** Opsional untuk klien lama. Bila ada, dicek terhadap serviceCharge dan tax. */
+  taxBreakdown?: PaidOrderTax[]
   items: PaidOrderItem[]
   payments: PaidOrderPayment[]
 }
@@ -120,6 +132,8 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
   if (total !== o.total) errors.push(`order.total ${o.total} != ${total}`)
   if (o.total < 0) errors.push('order.total negatif')
 
+  if (p.taxBreakdown) errors.push(...validateTaxBreakdown(p))
+
   const paid = p.payments.reduce((s, x) => s + x.amount, 0)
   if (paid !== o.total) errors.push(`jumlah pembayaran ${paid} != total ${o.total}`)
   for (const [i, pay] of p.payments.entries()) {
@@ -131,6 +145,33 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
 
   if (Number.isNaN(Date.parse(o.createdAt)) || Number.isNaN(Date.parse(o.paidAt)))
     errors.push('createdAt/paidAt bukan waktu ISO')
+  return errors
+}
+
+/**
+ * Rincian pajak harus cocok dengan header (rumus frontend calculateTotalsWithTaxes):
+ * - service = jumlah baris isService yang tidak termasuk harga
+ * - pajak di luar harga (bukan service) ada -> tax = jumlahnya, taxIncluded false
+ * - selain itu tax = jumlah baris termasuk harga, taxIncluded true bila > 0
+ * - pesanan ojol bebas pajak dan service, rincian harus kosong
+ */
+export const validateTaxBreakdown = (p: PaidOrder): string[] => {
+  const errors: string[] = []
+  const rows = p.taxBreakdown ?? []
+  const o = p.order
+  if (o.orderType === 'online' && rows.length > 0) errors.push('pesanan online bebas pajak dan service; taxBreakdown harus kosong')
+  for (const [i, r] of rows.entries()) {
+    if (r.amount < 0) errors.push(`taxBreakdown[${i}].amount negatif`)
+    if (r.pct < 0 || r.pct > 100) errors.push(`taxBreakdown[${i}].pct di luar 0-100`)
+  }
+  const service = rows.filter((r) => r.isService && !r.included).reduce((s, r) => s + r.amount, 0)
+  const exclusive = rows.filter((r) => !r.isService && !r.included).reduce((s, r) => s + r.amount, 0)
+  const inclusive = rows.filter((r) => r.included).reduce((s, r) => s + r.amount, 0)
+  if (service !== o.serviceCharge) errors.push(`serviceCharge ${o.serviceCharge} != jumlah service di taxBreakdown ${service}`)
+  const tax = exclusive > 0 ? exclusive : inclusive
+  const included = exclusive === 0 && inclusive > 0
+  if (tax !== o.tax) errors.push(`tax ${o.tax} != jumlah pajak di taxBreakdown ${tax}`)
+  if (tax > 0 && (o.taxIncluded ?? false) !== included) errors.push(`taxIncluded harus ${included} sesuai taxBreakdown`)
   return errors
 }
 

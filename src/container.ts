@@ -34,6 +34,15 @@ import { DrizzleTableRepository } from './modules/tables/infrastructure/drizzle-
 import { SyncService } from './modules/sync/application/sync.service'
 import { DrizzleSyncRepository } from './modules/sync/infrastructure/drizzle-sync.repository'
 import type { Clock } from './shared/application/ports'
+import type { BusinessDayContext } from './shared/domain/business-day'
+import { AttendanceService } from './modules/attendance/application/attendance.service'
+import { DrizzleAttendanceRepository } from './modules/attendance/infrastructure/drizzle-attendance.repository'
+import { CashService } from './modules/cash/application/cash.service'
+import { DrizzleCashRepository } from './modules/cash/infrastructure/drizzle-cash.repository'
+import { SavedOrdersService } from './modules/saved-orders/application/saved-orders.service'
+import { DrizzleSavedOrderRepository } from './modules/saved-orders/infrastructure/drizzle-saved-order.repository'
+import { TaxesService } from './modules/taxes/application/taxes.service'
+import { DrizzleTaxRuleRepository } from './modules/taxes/infrastructure/drizzle-tax-rule.repository'
 
 /** Composition root: satu-satunya tempat yang merangkai implementasi konkret. */
 export const buildContainer = (config: AppConfig, db: Database, overrides: { clock?: Clock } = {}) => {
@@ -56,6 +65,14 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const profileRepo = new DrizzleOutletProfileRepository(db)
   const memberRepo = new DrizzleMemberRepository(db)
   const members = new MembersService(memberRepo, new DrizzleMemberSettingsRepository(db), ids, clock)
+  const businessDay = async (tenantId: string): Promise<BusinessDayContext> => {
+    const t = await authRepo.findTenantById(tenantId)
+    return { timezone: t?.timezone ?? 'Asia/Jakarta', cutoffMinutes: t?.businessDayCutoffMinutes ?? 240 }
+  }
+  const taxes = new TaxesService(new DrizzleTaxRuleRepository(db), ids, clock, businessDay)
+  const attendance = new AttendanceService(new DrizzleAttendanceRepository(db), employeeRepo, businessDay)
+  const cash = new CashService(new DrizzleCashRepository(db), businessDay)
+  const savedOrders = new SavedOrdersService(new DrizzleSavedOrderRepository(db), clock)
 
   return {
     config,
@@ -90,7 +107,11 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
       profiles: profileRepo,
       members: memberRepo,
       memberService: members,
-    }),
+    }, { taxes, attendance, cash, savedOrders }),
+    taxes,
+    attendance,
+    cash,
+    savedOrders,
     orders: new OrdersService(new DrizzleOrderQueryRepository(db), authRepo, syncRepo, employeeRepo, ids, clock),
     dashboard: new DashboardService(new SqlDashboardQueries(db), authRepo, clock),
   }

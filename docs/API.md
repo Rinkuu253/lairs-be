@@ -426,3 +426,64 @@ Perangkat menambahkan sendiri order yang belum terkirim ke statistik member dari
 - `GET /orders` baris punya `memberName`. `GET /orders/:id` membawa `memberId`, `memberName`, `pointsEarned`.
 - Struk: bila ada member, dicetak `Member <nama>`, `Poin didapat +N`, dan `Total poin` (perkiraan perangkat).
 - Kode error baru: `INVALID_PHONE` (422), `MEMBER_PHONE_TAKEN` (409), `INVALID_MEMBER_SETTINGS` (422).
+
+## Pajak per produk, absensi, rekap kas, pesanan tersimpan (2026-12-17)
+
+Backend kini menjadi sumber kebenaran untuk data yang sebelumnya hanya ada di perangkat (localStorage/IndexedDB). Migrasi: `drizzle/0005_taxes_attendance_cash_saved.sql` (jalankan `bun run db:migrate` saat deploy). Dokumentasi interaktif lengkap di `GET /docs` (Scalar, tema ElysiaJS), JSON di `/docs/json`. ERD: https://claude.ai/artifact/FptN8qtgMR2Lk73oVabwiq
+
+### Pajak per produk (token pemilik)
+
+| Method | Path | Keterangan |
+|---|---|---|
+| GET | `/tax-rules` | `TaxRule[]` hidup, urut sort |
+| POST | `/tax-rules` | `{ name, pct, nature?, isService?, active?, appliesToAllItems?, appliesToCustom?, menuItemIds? \| productIds?, sort? }` |
+| PATCH | `/tax-rules/:id` | sebagian field; `menuItemIds`/`productIds` mengganti seluruh daftar menu |
+| DELETE | `/tax-rules/:id` | soft delete |
+| GET | `/reports/taxes?from&to` | `{ rows: [{ name, pct, included, isService, orderCount, amount }], totalTax, totalService }` dari rincian pajak order; order batal tidak dihitung |
+
+`TaxRule = { id, name, pct (0-100, 2 desimal), nature: "exclusive"|"inclusive", isService, active, appliesToAllItems, appliesToCustom, menuItemIds[], productIds[], sort, deleted, updatedAt }`.
+`productIds` sama dengan format frontend: id menu yang kena pajak (sudah diperluas bila `appliesToAllItems`) ditambah `"manual"` bila berlaku untuk item custom. Body boleh mengirim `productIds` format ini sebagai ganti `menuItemIds` + `appliesToCustom`. `isService` bawaan: nama berisi "service"/"layanan".
+
+Bawaan tenant baru dan tenant lama (lewat migrasi): PB1 (Pajak Restoran) 10% dan Service 5%, di luar harga, semua menu + item custom, aktif; PPN 11% nonaktif. Menu tidak dikenal: `422 MENU_ITEM_NOT_FOUND`.
+
+Rumus (identik frontend `calculateTotalsWithTaxes`, backend `src/shared/domain/pricing.ts`): semua aturan aktif dihitung paralel dari baris yang kena aturan × rasio diskon pesanan; di luar harga `round(dasar × pct / 100)`, termasuk harga `round(dasar × pct / (100 + pct))`; `serviceCharge` = aturan service di luar harga; `tax` = jumlah pajak di luar harga bukan service, atau jumlah yang termasuk harga bila tidak ada; `taxIncluded` true hanya bila semua pajak termasuk harga. Pesanan ojol (`online`) bebas pajak dan service (harga ojol sudah final). Pembulatan Rp100 setelah pajak. Pengaturan pajak/service di `/settings/receipt` tidak dipakai lagi untuk hitungan.
+
+### `order.paid`: `taxBreakdown` (opsional)
+
+```
+taxBreakdown: [{ taxId, name, pct, amount, included, isService }]   // TaxLineBreakdown frontend
+```
+
+Bila dikirim, server menyimpan ke tabel `order_taxes` dan mengecek: jumlah service di luar harga = `serviceCharge`; pajak (aturan di atas) = `tax`; `taxIncluded` cocok; pesanan online wajib kosong. Tidak cocok: `rejected`. `taxId` yang bukan UUID (id lokal lama seperti `tax-pb1`) diterima dan disimpan `null`. `GET /orders/:id` membawa `taxBreakdown`.
+
+### Entri sinkron baru
+
+Semua: `entityId` harus sama dengan `payload.id`; id yang sudah diterima dijawab `duplicate`.
+
+| type | payload | catatan |
+|---|---|---|
+| `shift.opening_cash_changed` | `{ id, shiftId, employeeId?, openingCash, reason?, changedAt }` | modal awal diubah di Rekap Kas. Server menyimpan nilai lama + baru dan memperbarui `shifts.opening_cash`. Shift belum ada / milik perangkat lain / sudah ditutup: `rejected` |
+| `cash.recorded` | `{ id, shiftId, employeeId?, type: "in"\|"out", amount (≥1), note (1-120), createdAt }` | kas masuk/keluar operasional |
+| `cash.removed` | `{ id, removedAt }` | catatan kas dihapus kasir (tetap disimpan dengan `removedAt`) |
+| `attendance.clock_in` | `{ id, employeeId, clockInAt }` | karyawan tidak dikenal atau masih punya sesi terbuka: `rejected` |
+| `attendance.clock_out` | `{ id (sesi), employeeId, clockOutAt }` | sesi tidak ada / sudah pulang dengan waktu lain / sebelum masuk: `rejected` |
+| `saved_order.saved` | `{ id, customerName, savedAt, orderType, channel, table, lines[] (OrderLine, ≥1), orderDiscount?, member?, employeeId? }` | "Simpan pesanan" = tahan keranjang, BUKAN open bill; tetap bayar di depan |
+| `saved_order.closed` | `{ id, closedAt, reason: "loaded"\|"deleted" }` | dibuka lagi ke keranjang atau dihapus |
+
+Urutan outbox: `shift.opened` sebelum `shift.opening_cash_changed`/`cash.*`; `attendance.clock_in` sebelum `clock_out`; `saved_order.saved` sebelum `closed`.
+
+### Tambahan `/sync/pull`
+
+- `taxRules: TaxRule[]`, selalu daftar lengkap (bukan perubahan saja): ganti seluruh aturan pajak di perangkat.
+- `savedOrders: SavedOrder[]`: tanpa `since` hanya yang `open`; dengan `since` yang berubah (status `loaded`/`deleted` = hapus dari perangkat). `SavedOrder` = bentuk frontend `{ id, customerName, isMember, savedAt, lines, orderType, channel, table, orderDiscount, member }` + `{ employeeId, deviceId, itemCount, status, closedAt, updatedAt }`.
+
+### Endpoint baru (token pemilik)
+
+| Method | Path | Keterangan |
+|---|---|---|
+| GET | `/shifts?from&to` | ringkasan per shift: modal awal, `cashSales`, `cashIn`, `cashOut`, `orderCount`, `omzet` (total − pajak), `closingCash`, `expectedCash`, `difference`, dan `serverExpectedCash` = modal + tunai + kas masuk − kas keluar |
+| GET | `/shifts/:id` | `{ shift, cashMovements[], openingCashChanges[], payments[] }` |
+| GET | `/attendances?from&to&employeeId?` | `{ items: [{ employeeName, role, deviceCode, businessDate, clockInAt, clockOutAt, durationSec }], summary: [{ employeeId, days, sessions, totalSec, open }] }` |
+| GET | `/saved-orders?status?` | maksimal 500 terbaru |
+
+Tanggal = hari bisnis zona outlet, berakhir 04.00. Kode error baru: `MENU_ITEM_NOT_FOUND` (422).

@@ -36,6 +36,13 @@
       "when": 1796186453905,
       "tag": "0004_members",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797489850302,
+      "tag": "0005_taxes_attendance_cash_saved",
+      "breakpoints": true
     }
   ]
 }

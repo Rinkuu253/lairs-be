@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
-import { Envelope, ok, OkSchema } from '../../../presentation/http/response'
+import { Envelope, Errors, ok, OkSchema } from '../../../presentation/http/response'
 import type { MenuService } from '../application/menu.service'
 
 const Rupiah = t.Integer({ minimum: 0, description: 'Rupiah, bilangan bulat' })
@@ -61,7 +61,8 @@ export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService
     .use(auth)
     .get('/categories', async ({ owner }) => ok(await svc.listCategories(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(t.Array(Category)) },
+      response: { 200: Envelope(t.Array(Category)), ...Errors(401) },
+      detail: { summary: 'Daftar kategori menu' },
     })
     .post('/categories', async ({ owner, body, set }) => {
       set.status = 201
@@ -69,23 +70,27 @@ export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService
     }, {
       owner: true,
       body: t.Object({ name: t.String({ minLength: 1, maxLength: 60 }), sort: t.Optional(t.Integer()) }),
-      response: { 201: Envelope(Category) },
+      response: { 201: Envelope(Category), ...Errors(400, 401) },
+      detail: { summary: 'Tambah kategori' },
     })
     .patch('/categories/:id', async ({ owner, params, body }) =>
       ok(await svc.updateCategory(owner.tenantId, params.id, body)), {
       owner: true,
       params: Id,
       body: t.Object({ name: t.Optional(t.String({ minLength: 1, maxLength: 60 })), sort: t.Optional(t.Integer()) }),
-      response: { 200: Envelope(Category) },
+      response: { 200: Envelope(Category), ...Errors(400, 401, 404) },
+      detail: { summary: 'Ubah kategori' },
     })
     .delete('/categories/:id', async ({ owner, params }) => ok(await svc.deleteCategory(owner.tenantId, params.id)), {
       owner: true,
       params: Id,
-      response: { 200: Envelope(OkSchema) },
+      response: { 200: Envelope(OkSchema), ...Errors(401, 404, 409) },
+      detail: { summary: 'Hapus kategori', description: 'Ditolak `409 CATEGORY_IN_USE` bila masih punya menu yang belum dihapus.' },
     })
     .get('/menu-items', async ({ owner }) => ok(await svc.listMenuItems(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(t.Array(MenuItem)) },
+      response: { 200: Envelope(t.Array(MenuItem)), ...Errors(401) },
+      detail: { summary: 'Daftar menu', description: 'Harga, harga ojol (`onlinePrice`, null = sama dengan harga biasa), status habis, add-on khusus menu, dan add-on bersama (`addonIds`).' },
     })
     .post('/menu-items', async ({ owner, body, set }) => {
       set.status = 201
@@ -93,19 +98,21 @@ export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService
     }, {
       owner: true,
       body: t.Object(MenuItemBody),
-      response: { 201: Envelope(MenuItem) },
+      response: { 201: Envelope(MenuItem), ...Errors(400, 401, 422) },
+      detail: { summary: 'Tambah menu', description: 'Aturan pajak yang berlaku untuk semua menu otomatis mengenai menu baru.' },
     })
     .patch('/menu-items/:id', async ({ owner, params, body }) =>
       ok(await svc.updateMenuItem(owner.tenantId, params.id, body)), {
       owner: true,
       params: Id,
       body: t.Partial(t.Object(MenuItemBody)),
-      response: { 200: Envelope(MenuItem) },
+      response: { 200: Envelope(MenuItem), ...Errors(400, 401, 404, 422) },
+      detail: { summary: 'Ubah menu', description: 'Field yang tidak dikirim tidak berubah. Mengirim `addons` mengganti seluruh add-on khusus menu.' },
     })
     .get('/addons', async ({ owner }) => ok(await svc.listAddons(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(t.Array(SharedAddon)) },
-      detail: { summary: 'Add-on bersama (dipakai banyak menu)' },
+      response: { 200: Envelope(t.Array(SharedAddon)), ...Errors(401) },
+      detail: { summary: 'Daftar add-on bersama', description: 'Satu master add-on yang dipasang ke banyak menu lewat `menuItems[].addonIds`.' },
     })
     .post('/addons', async ({ owner, body, set }) => {
       set.status = 201
@@ -113,21 +120,25 @@ export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService
     }, {
       owner: true,
       body: t.Object(SharedAddonBody),
-      response: { 201: Envelope(SharedAddon) },
+      response: { 201: Envelope(SharedAddon), ...Errors(400, 401) },
+      detail: { summary: 'Tambah add-on bersama' },
     })
     .patch('/addons/:id', async ({ owner, params, body }) => ok(await svc.updateAddon(owner.tenantId, params.id, body)), {
       owner: true,
       params: Id,
       body: t.Partial(t.Object(SharedAddonBody)),
-      response: { 200: Envelope(SharedAddon) },
+      response: { 200: Envelope(SharedAddon), ...Errors(400, 401, 404) },
+      detail: { summary: 'Ubah add-on bersama' },
     })
     .delete('/addons/:id', async ({ owner, params }) => ok(await svc.deleteAddon(owner.tenantId, params.id)), {
       owner: true,
       params: Id,
-      response: { 200: Envelope(OkSchema) },
+      response: { 200: Envelope(OkSchema), ...Errors(401, 404) },
+      detail: { summary: 'Hapus add-on bersama', description: 'Soft delete; otomatis hilang dari kasir.' },
     })
     .delete('/menu-items/:id', async ({ owner, params }) => ok(await svc.deleteMenuItem(owner.tenantId, params.id)), {
       owner: true,
       params: Id,
-      response: { 200: Envelope(OkSchema) },
+      response: { 200: Envelope(OkSchema), ...Errors(401, 404) },
+      detail: { summary: 'Hapus menu', description: 'Soft delete. Order lama menyimpan nama dan harga sendiri.' },
     })

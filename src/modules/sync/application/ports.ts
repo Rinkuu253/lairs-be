@@ -67,3 +67,12 @@ export interface SyncRepository {
   insertShift(entry: SyncEntryRecord, s: ShiftOpenRecord): Promise<void>
   closeShift(entry: SyncEntryRecord, tenantId: string, shiftId: string, c: ShiftCloseRecord): Promise<boolean>
 }
+
+/** Hasil penerapan satu entri outbox oleh modul lain (absensi, kas, pesanan tersimpan). */
+export interface EntryOutcome {
+  status: 'ok' | 'duplicate' | 'rejected'
+  reason?: string
+}
+
+/** Menulis data + catatan sync_entries dalam satu transaksi. */
+export type EntryRecorder = (status: 'ok' | 'duplicate' | 'rejected', reason?: string) => SyncEntryRecord

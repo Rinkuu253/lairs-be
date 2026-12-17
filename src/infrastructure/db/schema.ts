@@ -1,10 +1,13 @@
 import { sql } from 'drizzle-orm'
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -426,3 +429,161 @@ export const syncEntries = pgTable('sync_entries', {
   reason: text('reason'),
   receivedAt: ts('received_at').notNull().defaultNow(),
 })
+
+// ---------- Pajak per produk (2026-12-17) ----------
+
+/**
+ * Aturan pajak dan biaya layanan per produk (Produk -> Pajak di dashboard).
+ * Semua aturan aktif dihitung paralel dari harga produk kena pajak setelah diskon.
+ * Pesanan ojol bebas pajak dan service (harga ojol sudah final).
+ */
+export const taxRules = pgTable(
+  'tax_rules',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    /** Persen, boleh desimal (mis. 11 atau 12.5). */
+    pct: numeric('pct', { precision: 5, scale: 2, mode: 'number' }).notNull(),
+    /** exclusive = ditambahkan di atas harga; inclusive = sudah termasuk harga produk. */
+    nature: text('nature').notNull().default('exclusive'),
+    /** Biaya layanan (service charge), bukan pajak. */
+    isService: boolean('is_service').notNull().default(false),
+    /** Berlaku untuk semua menu, termasuk menu yang dibuat nanti. */
+    appliesToAllItems: boolean('applies_to_all_items').notNull().default(false),
+    /** Berlaku untuk item custom / tagihan tambahan di kasir ("manual" di frontend). */
+    appliesToCustom: boolean('applies_to_custom').notNull().default(false),
+    active: boolean('active').notNull().default(true),
+    sort: integer('sort').notNull().default(0),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('tax_rules_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+/** Menu yang kena aturan pajak tertentu (bila applies_to_all_items = false). */
+export const taxRuleItems = pgTable(
+  'tax_rule_items',
+  {
+    taxRuleId: uuid('tax_rule_id').notNull().references(() => taxRules.id, { onDelete: 'cascade' }),
+    menuItemId: uuid('menu_item_id').notNull().references(() => menuItems.id, { onDelete: 'cascade' }),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  },
+  (t) => [primaryKey({ columns: [t.taxRuleId, t.menuItemId] }), index('tax_rule_items_menu_idx').on(t.menuItemId)],
+)
+
+/** Rincian pajak/service yang benar-benar diterapkan di satu order (taxBreakdown). */
+export const orderTaxes = pgTable(
+  'order_taxes',
+  {
+    id: uuid('id').primaryKey(),
+    orderId: uuid('order_id').notNull().references(() => orders.id),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    /** Aturan sumber; null bila perangkat memakai aturan yang tidak dikenal server. */
+    taxRuleId: uuid('tax_rule_id'),
+    name: text('name').notNull(),
+    pct: numeric('pct', { precision: 5, scale: 2, mode: 'number' }).notNull(),
+    included: boolean('included').notNull(),
+    isService: boolean('is_service').notNull(),
+    amount: integer('amount').notNull(),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [index('order_taxes_order_idx').on(t.orderId), index('order_taxes_tenant_rule_idx').on(t.tenantId, t.taxRuleId)],
+)
+
+// ---------- Absensi, rekap kas, pesanan tersimpan (2026-12-17) ----------
+
+/** Absen masuk/pulang karyawan dari perangkat kasir. Satu baris = satu sesi kerja. */
+export const attendances = pgTable(
+  'attendances',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    outletId: uuid('outlet_id').notNull().references(() => outlets.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    employeeId: uuid('employee_id').notNull().references(() => employees.id),
+    /** Hari bisnis (zona outlet, berakhir 04.00) dari clock_in_at. */
+    businessDate: date('business_date', { mode: 'string' }).notNull(),
+    clockInAt: ts('clock_in_at').notNull(),
+    clockOutAt: ts('clock_out_at'),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('attendances_tenant_date_idx').on(t.tenantId, t.businessDate),
+    index('attendances_employee_idx').on(t.employeeId, t.clockInAt),
+  ],
+)
+
+/** Kas masuk/keluar operasional selama shift (beli es batu, tambah uang kembalian). */
+export const cashMovements = pgTable(
+  'cash_movements',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    shiftId: uuid('shift_id').notNull().references(() => shifts.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    employeeId: uuid('employee_id'),
+    /** in | out */
+    type: text('type').notNull(),
+    amount: integer('amount').notNull(),
+    note: text('note').notNull(),
+    createdAt: ts('created_at').notNull(),
+    /** Dihapus kasir; baris tetap disimpan untuk jejak. */
+    removedAt: ts('removed_at'),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+  },
+  (t) => [index('cash_movements_shift_idx').on(t.shiftId)],
+)
+
+/** Riwayat perubahan modal kas awal (diubah dari halaman Rekap Kas setelah shift dibuka). */
+export const shiftOpeningCashChanges = pgTable(
+  'shift_opening_cash_changes',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    shiftId: uuid('shift_id').notNull().references(() => shifts.id),
+    employeeId: uuid('employee_id'),
+    previousAmount: integer('previous_amount').notNull(),
+    newAmount: integer('new_amount').notNull(),
+    reason: text('reason'),
+    changedAt: ts('changed_at').notNull(),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+  },
+  (t) => [index('shift_opening_cash_changes_shift_idx').on(t.shiftId)],
+)
+
+/**
+ * Pesanan tersimpan: keranjang yang ditahan sementara di kasir (BUKAN open bill;
+ * tetap bayar di depan). Isi keranjang disimpan apa adanya sebagai jsonb.
+ */
+export const savedOrders = pgTable(
+  'saved_orders',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    outletId: uuid('outlet_id').notNull().references(() => outlets.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    employeeId: uuid('employee_id'),
+    customerName: text('customer_name').notNull(),
+    memberId: uuid('member_id'),
+    orderType: text('order_type').notNull(),
+    channel: text('channel'),
+    tableName: text('table_name'),
+    /** OrderLine[] dari frontend. */
+    lines: jsonb('lines').$type<unknown[]>().notNull(),
+    /** AppliedDiscount | null */
+    orderDiscount: jsonb('order_discount').$type<unknown>(),
+    /** OrderMember | null */
+    member: jsonb('member').$type<unknown>(),
+    itemCount: integer('item_count').notNull(),
+    savedAt: ts('saved_at').notNull(),
+    /** open | loaded (dibuka lagi ke keranjang) | deleted */
+    status: text('status').notNull().default('open'),
+    closedAt: ts('closed_at'),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('saved_orders_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)

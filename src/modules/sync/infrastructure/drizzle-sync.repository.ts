@@ -1,7 +1,9 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { members, orderEvents, orderItems, orders, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
+import { members, orderEvents, orderItems, orders, orderTaxes, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
 import type { SyncEntryRecord, SyncRepository } from '../application/ports'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -45,7 +47,7 @@ export class DrizzleSyncRepository implements SyncRepository {
 
   async insertPaidOrder(
     entry: SyncEntryRecord,
-    { order: o, items, payments: pays }: Parameters<SyncRepository['insertPaidOrder']>[1],
+    { order: o, items, payments: pays, taxBreakdown }: Parameters<SyncRepository['insertPaidOrder']>[1],
     meta: { tenantId: string; outletId: string; flags: string[] },
   ) {
     await this.db.transaction(async (tx) => {
@@ -101,6 +103,22 @@ export class DrizzleSyncRepository implements SyncRepository {
       await tx.insert(payments).values(
         pays.map((p) => ({ ...p, orderId: o.id, tenantId: meta.tenantId })),
       )
+      if (taxBreakdown?.length)
+        await tx.insert(orderTaxes).values(
+          taxBreakdown.map((r, i) => ({
+            id: Bun.randomUUIDv7(),
+            orderId: o.id,
+            tenantId: meta.tenantId,
+            // Perangkat lama bisa memakai id lokal (mis. "tax-pb1"); simpan null bila bukan UUID.
+            taxRuleId: UUID_RE.test(r.taxId) ? r.taxId : null,
+            name: r.name,
+            pct: r.pct,
+            included: r.included,
+            isService: r.isService,
+            amount: r.amount,
+            sort: i,
+          })),
+        )
       // Statistik member berubah: sentuh updated_at agar ikut /sync/pull berikutnya.
       if (o.memberId) await this.touchMember(tx, meta.tenantId, sql`${o.memberId}::uuid`)
     })

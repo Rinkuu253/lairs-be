@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
-import { Envelope, ok } from '../../../presentation/http/response'
+import { Envelope, Errors, ok } from '../../../presentation/http/response'
 import type { SettingsService } from '../application/settings.service'
 
 const Text = (max: number) => t.String({ maxLength: max })
@@ -46,37 +46,40 @@ export const settingsRoutes = (auth: ReturnType<typeof authPlugin>, svc: Setting
     .use(auth)
     .get('/receipt', async ({ owner }) => ok(await svc.getReceipt(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(ReceiptSettings) },
+      response: { 200: Envelope(ReceiptSettings), ...Errors(401) },
+      detail: { summary: 'Pengaturan struk', description: 'Header, footer, logo, pembulatan, dan isi struk. Pajak dan service kini diatur di `/tax-rules`. Belum pernah disimpan = nilai bawaan.' },
     })
     .put('/receipt', async ({ owner, body }) => ok(await svc.putReceipt(owner.tenantId, body)), {
       owner: true,
       body: ReceiptSettings,
-      response: { 200: Envelope(ReceiptSettings) },
+      response: { 200: Envelope(ReceiptSettings), ...Errors(400, 401) },
+      detail: { summary: 'Simpan pengaturan struk' },
     })
     .get('/payment', async ({ owner }) => ok(await svc.getPayment(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(PaymentSettings) },
-      detail: { summary: 'Metode bayar dan kanal ojol yang tampil di kasir' },
+      response: { 200: Envelope(PaymentSettings), ...Errors(401) },
+      detail: { summary: 'Metode bayar', description: 'QRIS statis + nama merchant, EDC + daftar bank, ojol + kanal. Tunai selalu aktif.' },
     })
     .put('/payment', async ({ owner, body }) => ok(await svc.putPayment(owner.tenantId, body)), {
       owner: true,
       body: PaymentSettings,
-      response: { 200: Envelope(PaymentSettings) },
+      response: { 200: Envelope(PaymentSettings), ...Errors(400, 401) },
+      detail: { summary: 'Simpan metode bayar', description: 'Bank EDC dirapikan: spasi dan nama kembar dibuang.' },
     })
     .get('/outlet', async ({ owner }) => ok(await svc.getOutlet(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(OutletProfile) },
-      detail: { summary: 'Profil outlet: nama, alamat, kontak, NPWP, logo' },
+      response: { 200: Envelope(OutletProfile), ...Errors(401) },
+      detail: { summary: 'Profil outlet', description: 'Nama, alamat, telepon, media sosial, email, NPWP, logo untuk struk.' },
     })
     .put('/outlet', async ({ owner, body }) => ok(await svc.putOutlet(owner.tenantId, body)), {
       owner: true,
       body: OutletProfile,
-      response: { 200: Envelope(OutletProfile) },
-      detail: { summary: 'Simpan profil outlet (nama ikut mengganti nama kafe)' },
+      response: { 200: Envelope(OutletProfile), ...Errors(400, 401) },
+      detail: { summary: 'Simpan profil outlet', description: 'Mengganti nama tenant juga.' },
     })
     .post('/outlet/logo', async ({ owner, body }) => ok(await svc.uploadLogo(owner.tenantId, body.file)), {
       owner: true,
       body: t.Object({ file: t.File() }),
-      response: { 200: Envelope(t.Object({ logoUrl: t.String() })) },
-      detail: { summary: 'Unggah logo outlet (multipart, field "file", PNG/JPEG/WebP maks 512 KB)' },
+      response: { 200: Envelope(t.Object({ logoUrl: t.String() })), ...Errors(400, 401, 422) },
+      detail: { summary: 'Unggah logo outlet', description: 'multipart/form-data, PNG/JPEG/WebP maksimal 512 KB, field `file`. File salah jenis `422 INVALID_FILE_TYPE`, terlalu besar `422 FILE_TOO_LARGE`.' },
     })

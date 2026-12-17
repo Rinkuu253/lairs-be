@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import type { AuthService } from '../application/auth.service'
-import { Envelope, ok, OkSchema } from '../../../presentation/http/response'
+import { Envelope, Errors, ok, OkSchema } from '../../../presentation/http/response'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
 
 const Tenant = t.Object({ id: t.String(), name: t.String() })
@@ -26,24 +26,26 @@ export const authRoutes = (auth: ReturnType<typeof authPlugin>, svc: AuthService
         email: Email,
         password: t.String({ minLength: 8, maxLength: 200 }),
       }),
-      response: { 201: Envelope(AuthSession) },
-      detail: { summary: 'Daftar tenant (kafe) baru beserta akun pemilik' },
+      response: { 201: Envelope(AuthSession), ...Errors(400, 409) },
+      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Langsung mengembalikan sesi login.' },
     })
     .post('/login', async ({ body }) => ok(await svc.login(body)), {
       body: t.Object({ email: Email, password: t.String({ minLength: 1 }) }),
-      response: { 200: Envelope(AuthSession) },
-      detail: { summary: 'Masuk dashboard dengan email dan password' },
+      response: { 200: Envelope(AuthSession), ...Errors(400, 401) },
+      detail: { summary: 'Masuk dengan email dan kata sandi', description: 'Untuk halaman `/masuk`. Mengembalikan access token (Bearer, umur pendek) dan refresh token. Salah email/kata sandi dijawab `401 INVALID_CREDENTIALS`.' },
     })
     .post('/refresh', async ({ body }) => ok(await svc.refresh(body.refreshToken)), {
       body: t.Object({ refreshToken: t.String({ minLength: 1 }) }),
-      response: { 200: Envelope(t.Object({ accessToken: t.String(), refreshToken: t.String() })) },
-      detail: { summary: 'Tukar refresh token (rotasi, token lama dicabut)' },
+      response: { 200: Envelope(t.Object({ accessToken: t.String(), refreshToken: t.String() })), ...Errors(400, 401) },
+      detail: { summary: 'Perbarui access token', description: 'Rotasi: refresh token lama dicabut dan pasangan token baru diterbitkan. Token yang sudah dipakai ditolak `401`.' },
     })
     .post('/logout', async ({ body }) => ok(await svc.logout(body.refreshToken)), {
       body: t.Object({ refreshToken: t.String({ minLength: 1 }) }),
-      response: { 200: Envelope(OkSchema) },
+      response: { 200: Envelope(OkSchema), ...Errors(400) },
+      detail: { summary: 'Keluar', description: 'Mencabut refresh token. Access token yang masih berlaku habis sendiri.' },
     })
     .get('/me', async ({ owner }) => ok(await svc.me(owner.ownerId)), {
       owner: true,
-      response: { 200: Envelope(t.Object({ tenant: Tenant, owner: Owner })) },
+      response: { 200: Envelope(t.Object({ tenant: Tenant, owner: Owner })), ...Errors(401) },
+      detail: { summary: 'Akun yang sedang masuk', description: 'Tenant dan pemilik dari access token.' },
     })

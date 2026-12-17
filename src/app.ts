@@ -14,6 +14,11 @@ import { ordersRoutes } from './modules/orders/presentation/orders.routes'
 import { settingsRoutes } from './modules/settings/presentation/settings.routes'
 import { tablesRoutes } from './modules/tables/presentation/tables.routes'
 import { syncRoutes } from './modules/sync/presentation/sync.routes'
+import { attendanceRoutes } from './modules/attendance/presentation/attendance.routes'
+import { cashRoutes } from './modules/cash/presentation/cash.routes'
+import { savedOrdersRoutes } from './modules/saved-orders/presentation/saved-orders.routes'
+import { taxesRoutes } from './modules/taxes/presentation/taxes.routes'
+import { syncPayloadSchemas } from './modules/sync/presentation/sync.schemas'
 import { authPlugin } from './presentation/http/plugins/auth'
 import { errorHandler } from './presentation/http/plugins/error-handler'
 
@@ -32,6 +37,10 @@ export const buildApp = (c: Container) => {
     .use(syncRoutes(auth, c.sync, c.devices))
     .use(ordersRoutes(auth, c.orders))
     .use(dashboardRoutes(auth, c.dashboard))
+    .use(taxesRoutes(auth, c.taxes))
+    .use(attendanceRoutes(auth, c.attendance))
+    .use(cashRoutes(auth, c.cash))
+    .use(savedOrdersRoutes(auth, c.savedOrders))
 
   return new Elysia()
     .use(errorHandler)
@@ -39,13 +48,50 @@ export const buildApp = (c: Container) => {
     .use(
       swagger({
         path: '/docs',
+        // Scalar dengan tema ElysiaJS (bawaan @elysiajs/swagger), sama seperti dokumentasi Elysia.
+        provider: 'scalar',
+        scalarConfig: { layout: 'modern', defaultHttpClient: { targetKey: 'javascript', clientKey: 'fetch' } },
+        exclude: ['/docs', '/docs/json', '/health', /^\/uploads/],
         documentation: {
-          info: { title: 'Laris API', version: '1.0.0', description: 'Backend aplikasi kasir Laris' },
+          info: {
+            title: 'Laris API',
+            version: '1.1.0',
+            description: [
+              'Backend aplikasi kasir Laris (kafe/restoran, PWA offline first). Semua path diawali `/api/v1`.',
+              '',
+              '**Dua jenis akses**',
+              '- Dashboard/pemilik: `Authorization: Bearer <accessToken>` dari `/auth/login`.',
+              '- Perangkat kasir: `Authorization: Device <deviceToken>` dari `POST /devices`. Hanya untuk `/sync/*`.',
+              '',
+              '**Alur perangkat**: pemilik masuk → daftarkan perangkat → `GET /sync/pull` (menu, karyawan + hash PIN, pengaturan, pajak) → karyawan masuk dengan PIN secara offline → semua kejadian kasir masuk antrean dan dikirim lewat `POST /sync/push`.',
+              '',
+              '**Envelope**: sukses `{ data }`, gagal `{ error: { code, message, details? } }`. Uang selalu rupiah bilangan bulat. Waktu ISO 8601. Tanggal laporan = hari bisnis zona outlet yang berakhir pukul 04.00.',
+            ].join('\n'),
+          },
+          tags: [
+            { name: 'Auth', description: 'Akun pemilik: daftar kafe, masuk, perbarui token.' },
+            { name: 'Perangkat', description: 'Perangkat kasir. Satu perangkat aktif per outlet.' },
+            { name: 'Sinkronisasi', description: 'Jalur perangkat kasir: tarik master data, kirim antrean outbox.' },
+            { name: 'Dashboard', description: 'Ringkasan penjualan.' },
+            { name: 'Transaksi', description: 'Daftar dan detail order, batal, refund.' },
+            { name: 'Rekap kas', description: 'Shift, modal awal, kas masuk/keluar, tutup kas.' },
+            { name: 'Absensi', description: 'Absen masuk dan pulang karyawan.' },
+            { name: 'Pesanan tersimpan', description: 'Keranjang yang ditahan kasir. Bukan open bill: tetap bayar di depan.' },
+            { name: 'Menu', description: 'Kategori, menu, harga ojol, add-on khusus dan add-on bersama.' },
+            { name: 'Diskon', description: 'Diskon item atau pesanan, persen atau nominal, bisa khusus member.' },
+            { name: 'Pajak', description: 'Pajak dan service per produk, termasuk/di luar harga; laporan pajak.' },
+            { name: 'Member', description: 'Member pelanggan opsional dan poin.' },
+            { name: 'Meja', description: 'Meja dine-in.' },
+            { name: 'Karyawan', description: 'Karyawan, peran, dan PIN.' },
+            { name: 'Pengaturan', description: 'Struk, metode bayar, profil outlet.' },
+          ],
           components: {
             securitySchemes: {
-              bearer: { type: 'http', scheme: 'bearer', description: 'Token pemilik' },
-              device: { type: 'apiKey', in: 'header', name: 'Authorization', description: 'Device <deviceToken>' },
+              bearer: { type: 'http', scheme: 'bearer', description: 'Access token pemilik dari /auth/login' },
+              device: { type: 'apiKey', in: 'header', name: 'Authorization', description: 'Isi dengan `Device <deviceToken>`' },
             },
+            // Payload per tipe entri /sync/push, agar terbaca di dokumentasi.
+            schemas: syncPayloadSchemas as unknown as Record<string, never>,
           },
         },
       }),

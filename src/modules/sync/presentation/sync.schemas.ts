@@ -71,6 +71,19 @@ export const PaidOrderPayload = t.Object({
     }),
     { minItems: 1, maxItems: 10 },
   ),
+  taxBreakdown: t.Optional(
+    t.Array(
+      t.Object({
+        taxId: t.String({ maxLength: 60, description: 'id aturan pajak dari /sync/pull taxRules' }),
+        name: t.String({ minLength: 1, maxLength: 60 }),
+        pct: t.Number({ minimum: 0, maximum: 100 }),
+        amount: NonNeg,
+        included: t.Boolean(),
+        isService: t.Boolean(),
+      }),
+      { maxItems: 20, description: 'Rincian pajak/service yang diterapkan (TaxLineBreakdown). Disimpan ke order_taxes.' },
+    ),
+  ),
 })
 
 export const OrderEventPayload = t.Object({
@@ -108,6 +121,61 @@ export const MemberCreatedPayload = t.Object({
   createdAt: IsoTime,
 })
 
+export const AttendanceClockInPayload = t.Object({
+  id: Uuid,
+  employeeId: Uuid,
+  clockInAt: IsoTime,
+})
+
+export const AttendanceClockOutPayload = t.Object({
+  id: t.String({ format: 'uuid', description: 'id sesi dari attendance.clock_in' }),
+  employeeId: Uuid,
+  clockOutAt: IsoTime,
+})
+
+export const OpeningCashChangedPayload = t.Object({
+  id: Uuid,
+  shiftId: Uuid,
+  employeeId: t.Optional(Nullable(Uuid)),
+  openingCash: t.Integer({ minimum: 0, maximum: 100_000_000 }),
+  reason: t.Optional(Nullable(t.String({ maxLength: 200 }))),
+  changedAt: IsoTime,
+})
+
+export const CashRecordedPayload = t.Object({
+  id: Uuid,
+  shiftId: Uuid,
+  employeeId: t.Optional(Nullable(Uuid)),
+  type: t.Union([t.Literal('in'), t.Literal('out')]),
+  amount: t.Integer({ minimum: 1, maximum: 100_000_000 }),
+  note: t.String({ minLength: 1, maxLength: 120 }),
+  createdAt: IsoTime,
+})
+
+export const CashRemovedPayload = t.Object({
+  id: Uuid,
+  removedAt: IsoTime,
+})
+
+export const SavedOrderSavedPayload = t.Object({
+  id: Uuid,
+  customerName: t.String({ minLength: 1, maxLength: 60 }),
+  savedAt: IsoTime,
+  orderType: t.Union([t.Literal('dine_in'), t.Literal('take_away'), t.Literal('online')]),
+  channel: Nullable(t.Union([t.Literal('gofood'), t.Literal('grabfood'), t.Literal('shopeefood')])),
+  table: Nullable(t.String({ maxLength: 30 })),
+  lines: t.Array(t.Object({ qty: t.Integer({ minimum: 1 }) }, { additionalProperties: true }), { minItems: 1, maxItems: 200 }),
+  orderDiscount: t.Optional(t.Unknown()),
+  member: t.Optional(Nullable(t.Object({ id: Uuid, name: t.String({ maxLength: 60 }), phone: t.String({ maxLength: 20 }) }))),
+  employeeId: t.Optional(Nullable(Uuid)),
+})
+
+export const SavedOrderClosedPayload = t.Object({
+  id: Uuid,
+  closedAt: IsoTime,
+  reason: t.Union([t.Literal('loaded'), t.Literal('deleted')]),
+})
+
 export const EntryType = t.Union([
   t.Literal('order.paid'),
   t.Literal('order.voided'),
@@ -115,6 +183,13 @@ export const EntryType = t.Union([
   t.Literal('shift.opened'),
   t.Literal('shift.closed'),
   t.Literal('member.created'),
+  t.Literal('attendance.clock_in'),
+  t.Literal('attendance.clock_out'),
+  t.Literal('shift.opening_cash_changed'),
+  t.Literal('cash.recorded'),
+  t.Literal('cash.removed'),
+  t.Literal('saved_order.saved'),
+  t.Literal('saved_order.closed'),
 ])
 
 /**
@@ -129,11 +204,31 @@ export const PushBody = t.Object({
       type: EntryType,
       entityId: Uuid,
       createdAt: IsoTime,
-      payload: t.Unknown(),
+      payload: t.Unknown({
+        description:
+          'Isi sesuai type: order.paid → OrderPaidPayload, order.voided/order.refunded → OrderEventPayload, shift.opened → ShiftOpenedPayload, shift.closed → ShiftClosedPayload, shift.opening_cash_changed → ShiftOpeningCashChangedPayload, cash.recorded → CashRecordedPayload, cash.removed → CashRemovedPayload, attendance.clock_in → AttendanceClockInPayload, attendance.clock_out → AttendanceClockOutPayload, saved_order.saved → SavedOrderSavedPayload, saved_order.closed → SavedOrderClosedPayload, member.created → MemberCreatedPayload. entityId harus sama dengan id entitas di payload.',
+        examples: [{ id: '0193f0a0-0000-7000-8000-000000000001', employeeId: '0193f0a0-0000-7000-8000-0000000000e1', clockInAt: '2026-12-17T01:00:00.000Z' }],
+      }),
     }),
     { maxItems: 100 },
   ),
 })
+
+/** Skema payload per tipe entri untuk dokumentasi OpenAPI (components.schemas). */
+export const syncPayloadSchemas = {
+  OrderPaidPayload: PaidOrderPayload,
+  OrderEventPayload,
+  ShiftOpenedPayload,
+  ShiftClosedPayload,
+  ShiftOpeningCashChangedPayload: OpeningCashChangedPayload,
+  CashRecordedPayload,
+  CashRemovedPayload,
+  AttendanceClockInPayload,
+  AttendanceClockOutPayload,
+  SavedOrderSavedPayload,
+  SavedOrderClosedPayload,
+  MemberCreatedPayload,
+}
 
 const payloadCheckers = {
   'order.paid': TypeCompiler.Compile(PaidOrderPayload),
@@ -142,6 +237,13 @@ const payloadCheckers = {
   'shift.opened': TypeCompiler.Compile(ShiftOpenedPayload),
   'shift.closed': TypeCompiler.Compile(ShiftClosedPayload),
   'member.created': TypeCompiler.Compile(MemberCreatedPayload),
+  'attendance.clock_in': TypeCompiler.Compile(AttendanceClockInPayload),
+  'attendance.clock_out': TypeCompiler.Compile(AttendanceClockOutPayload),
+  'shift.opening_cash_changed': TypeCompiler.Compile(OpeningCashChangedPayload),
+  'cash.recorded': TypeCompiler.Compile(CashRecordedPayload),
+  'cash.removed': TypeCompiler.Compile(CashRemovedPayload),
+  'saved_order.saved': TypeCompiler.Compile(SavedOrderSavedPayload),
+  'saved_order.closed': TypeCompiler.Compile(SavedOrderClosedPayload),
 }
 
 export const payloadErrors = (type: Static<typeof EntryType>, payload: unknown): string | null => {

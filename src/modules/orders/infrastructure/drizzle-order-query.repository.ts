@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, lt, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { devices, employees, orderEvents, orderItems, orders, payments } from '../../../infrastructure/db/schema'
+import { devices, employees, orderEvents, orderItems, orders, orderTaxes, payments } from '../../../infrastructure/db/schema'
 import { businessRange, type BusinessDayContext } from '../../../shared/infrastructure/business-day'
 import type { OrderListQuery, OrderListRow, OrderQueryRepository } from '../application/ports'
 
@@ -53,10 +53,11 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
       .leftJoin(employees, eq(employees.id, orders.employeeId))
       .where(and(eq(orders.tenantId, tenantId), eq(orders.id, id)))
     if (!o) return null
-    const [items, pays, events] = await Promise.all([
+    const [items, pays, events, taxes] = await Promise.all([
       this.db.select().from(orderItems).where(eq(orderItems.orderId, id)),
       this.db.select().from(payments).where(eq(payments.orderId, id)),
       this.db.select().from(orderEvents).where(eq(orderEvents.orderId, id)).orderBy(asc(orderEvents.createdAt)),
+      this.db.select().from(orderTaxes).where(eq(orderTaxes.orderId, id)).orderBy(asc(orderTaxes.sort)),
     ])
     const { tenantId: _t, outletId: _o, tableName, status: _s, ...order } = o.order
     const voided = events.some((e) => e.type === 'void')
@@ -73,6 +74,7 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
       },
       items: items.map(({ tenantId: _x, orderId: _y, ...it }) => it),
       payments: pays.map(({ tenantId: _x, orderId: _y, ...p }) => p),
+      taxBreakdown: taxes.map((x) => ({ taxId: x.taxRuleId, name: x.name, pct: Number(x.pct), amount: x.amount, included: x.included, isService: x.isService })),
       events: events.map(({ tenantId: _x, ...e }) => ({
         ...e,
         createdAt: e.createdAt.toISOString(),

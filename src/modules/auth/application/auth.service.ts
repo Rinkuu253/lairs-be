@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/application/ports'
 import { defaultOutletProfile } from '../../settings/domain/outlet-profile'
 import { defaultReceiptSettings } from '../../settings/domain/receipt-settings'
+import { defaultTaxRules } from '../../taxes/domain/tax-rule'
 import { normalizeEmail, type Owner, type Tenant } from '../domain/entities'
 import type { AuthRepository } from './ports'
 
@@ -53,6 +54,7 @@ export class AuthService {
       owner,
       receiptSettings: defaultReceiptSettings(),
       outletProfile: defaultOutletProfile(tenant.name),
+      taxRules: defaultTaxRules(tenant.id, () => this.ids.next(), this.clock.now()),
     })
     return this.issueSession(owner, tenant)
   }

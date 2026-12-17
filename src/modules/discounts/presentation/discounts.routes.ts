@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
-import { Envelope, ok, OkSchema } from '../../../presentation/http/response'
+import { Envelope, Errors, ok, OkSchema } from '../../../presentation/http/response'
 import type { DiscountsService } from '../application/discounts.service'
 
 const Kind = t.Union([t.Literal('percent'), t.Literal('amount')])
@@ -36,7 +36,8 @@ export const discountsRoutes = (auth: ReturnType<typeof authPlugin>, svc: Discou
     .use(auth)
     .get('/', async ({ owner }) => ok(await svc.list(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(t.Array(Discount)) },
+      response: { 200: Envelope(t.Array(Discount)), ...Errors(401) },
+      detail: { summary: 'Daftar diskon', description: 'Diskon master yang belum dihapus, urut sort lalu nama.' },
     })
     .post('/', async ({ owner, body, set }) => {
       set.status = 201
@@ -44,16 +45,19 @@ export const discountsRoutes = (auth: ReturnType<typeof authPlugin>, svc: Discou
     }, {
       owner: true,
       body: t.Object(Body),
-      response: { 201: Envelope(Discount) },
+      response: { 201: Envelope(Discount), ...Errors(400, 401) },
+      detail: { summary: 'Tambah diskon', description: 'Persen (1-100, opsional maxAmount) atau nominal rupiah; cakupan item atau pesanan; bisa khusus member.' },
     })
     .patch('/:id', async ({ owner, params, body }) => ok(await svc.update(owner.tenantId, params.id, body)), {
       owner: true,
       params: Id,
       body: t.Partial(t.Object(Body)),
-      response: { 200: Envelope(Discount) },
+      response: { 200: Envelope(Discount), ...Errors(400, 401, 404) },
+      detail: { summary: 'Ubah diskon', description: 'Field yang tidak dikirim tidak berubah. Order lama menyimpan nama dan potongan sendiri.' },
     })
     .delete('/:id', async ({ owner, params }) => ok(await svc.remove(owner.tenantId, params.id)), {
       owner: true,
       params: Id,
-      response: { 200: Envelope(OkSchema) },
+      response: { 200: Envelope(OkSchema), ...Errors(401, 404) },
+      detail: { summary: 'Hapus diskon', description: 'Soft delete; perangkat ikut menghapus lewat `/sync/pull`.' },
     })

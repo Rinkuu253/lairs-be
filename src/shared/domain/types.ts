@@ -20,6 +20,13 @@ export type SyncEntryType =
   | 'shift.opened'
   | 'shift.closed'
   | 'member.created'
+  | 'attendance.clock_in'
+  | 'attendance.clock_out'
+  | 'shift.opening_cash_changed'
+  | 'cash.recorded'
+  | 'cash.removed'
+  | 'saved_order.saved'
+  | 'saved_order.closed'
 
 export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
   'order.paid',
@@ -28,6 +35,13 @@ export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
   'shift.opened',
   'shift.closed',
   'member.created',
+  'attendance.clock_in',
+  'attendance.clock_out',
+  'shift.opening_cash_changed',
+  'cash.recorded',
+  'cash.removed',
+  'saved_order.saved',
+  'saved_order.closed',
 ]
 
 export type SyncResultStatus = 'ok' | 'duplicate' | 'conflict' | 'rejected'

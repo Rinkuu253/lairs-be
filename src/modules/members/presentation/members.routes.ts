@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
-import { Envelope, ok, OkSchema } from '../../../presentation/http/response'
+import { Envelope, Errors, ok, OkSchema } from '../../../presentation/http/response'
 import type { MembersService } from '../application/members.service'
 
 export const Member = t.Object({
@@ -49,23 +49,26 @@ export const membersRoutes = (auth: ReturnType<typeof authPlugin>, svc: MembersS
     .use(auth)
     .get('/settings/member', async ({ owner }) => ok(await svc.settings(owner.tenantId)), {
       owner: true,
-      response: { 200: Envelope(MemberSettings) },
+      response: { 200: Envelope(MemberSettings), ...Errors(401) },
+      detail: { summary: 'Pengaturan poin member', description: 'Poin = floor(subtotal / pointsPerAmount); subtotal setelah diskon, sebelum service dan pajak.' },
     })
     .put('/settings/member', async ({ owner, body }) => ok(await svc.saveSettings(owner.tenantId, body)), {
       owner: true,
       body: MemberSettings,
-      response: { 200: Envelope(MemberSettings) },
+      response: { 200: Envelope(MemberSettings), ...Errors(400, 401) },
+      detail: { summary: 'Simpan pengaturan poin member' },
     })
     .get('/members', async ({ owner, query }) => ok(await svc.list(owner.tenantId, query.q)), {
       owner: true,
       query: t.Object({ q: t.Optional(t.String({ description: 'Cari nama atau no HP' })) }),
-      response: { 200: Envelope(t.Array(Member)) },
+      response: { 200: Envelope(t.Array(Member)), ...Errors(400, 401) },
+      detail: { summary: 'Daftar member', description: 'Dengan statistik poin, kunjungan, dan total belanja yang dihitung dari order yang tidak dibatalkan.' },
     })
     .get('/members/:id', async ({ owner, params }) => ok(await svc.detail(owner.tenantId, params.id)), {
       owner: true,
       params: Id,
-      response: { 200: Envelope(t.Object({ member: Member, orders: t.Array(MemberOrder) })) },
-      detail: { summary: 'Member dan 50 transaksi terakhirnya' },
+      response: { 200: Envelope(t.Object({ member: Member, orders: t.Array(MemberOrder) })), ...Errors(401, 404) },
+      detail: { summary: 'Detail member dan riwayat transaksi', description: '50 transaksi terakhir.' },
     })
     .post('/members', async ({ owner, body, set }) => {
       set.status = 201
@@ -73,16 +76,19 @@ export const membersRoutes = (auth: ReturnType<typeof authPlugin>, svc: MembersS
     }, {
       owner: true,
       body: t.Object(Body),
-      response: { 201: Envelope(Member) },
+      response: { 201: Envelope(Member), ...Errors(400, 401, 409) },
+      detail: { summary: 'Tambah member', description: 'No HP dinormalisasi (angka saja, awalan 0) dan wajib unik per tenant.' },
     })
     .patch('/members/:id', async ({ owner, params, body }) => ok(await svc.update(owner.tenantId, params.id, body)), {
       owner: true,
       params: Id,
       body: t.Partial(t.Object(Body)),
-      response: { 200: Envelope(Member) },
+      response: { 200: Envelope(Member), ...Errors(400, 401, 404, 409) },
+      detail: { summary: 'Ubah member' },
     })
     .delete('/members/:id', async ({ owner, params }) => ok(await svc.remove(owner.tenantId, params.id)), {
       owner: true,
       params: Id,
-      response: { 200: Envelope(OkSchema) },
+      response: { 200: Envelope(OkSchema), ...Errors(401, 404) },
+      detail: { summary: 'Hapus member', description: 'Soft delete. Order lama tetap menyimpan nama member.' },
     })
