@@ -10,6 +10,8 @@ export const createDatabase = (url: string) => {
   const sql = postgres(url, {
     max: Number(process.env.DATABASE_POOL_MAX ?? 10),
     prepare: !transactionPooler,
+    // Serverless: tutup koneksi menganggur (detik), agar tidak menumpuk di pooler. 0 = tidak pernah.
+    idle_timeout: Number(process.env.DATABASE_IDLE_TIMEOUT ?? 0) || undefined,
     onnotice: () => {},
   })
   const db = drizzle(sql, { schema, casing: 'snake_case' })
