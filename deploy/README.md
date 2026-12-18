@@ -81,8 +81,9 @@ Selama VPS Biznet belum siap, backend jalan sebagai fungsi serverless di Vercel
 
 ## Docker Compose (root repo, mis. Coolify)
 
-File: `docker-compose.yaml` di root repo (API + Postgres 16).
+File: `docker-compose.yaml` di root repo (API saja; database lewat `DATABASE_URL`).
 
-- Lokal/VPS: isi `.env` di root (`POSTGRES_PASSWORD`, `JWT_SECRET`, ...), lalu `docker compose up -d --build`.
-- Coolify: Build Pack **Docker Compose** (lokasi bawaan `/docker-compose.yaml`), isi env `POSTGRES_PASSWORD`, `JWT_SECRET`, `CORS_ORIGINS`, `PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAILS`, `APP_URL`, lalu isi domain di service `api` (port 3000).
-- Database dibuat dan dimigrasi otomatis saat API start.
+- Lokal/VPS: isi `.env` di root (`DATABASE_URL`, `JWT_SECRET`, ...), lalu `docker compose up -d --build`.
+- Coolify: Build Pack **Docker Compose** (lokasi bawaan `/docker-compose.yaml`), isi env `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS`, `PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAILS`, `APP_URL`, lalu isi domain di service `api` (port 3000).
+- Database di `DATABASE_URL` dibuat (bila belum ada) dan dimigrasi otomatis saat API start.
+- Postgres di Coolify: pakai URL internal-nya (host nama container, port 5432) dan nyalakan "Connect To Predefined Network" di resource API.
