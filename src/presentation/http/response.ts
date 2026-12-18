@@ -25,6 +25,7 @@ const ERROR_TEXT: Record<number, string> = {
   403: 'Token valid tetapi tidak berhak: `FORBIDDEN`.',
   404: 'Data tidak ditemukan atau milik tenant lain: `NOT_FOUND`.',
   409: 'Bentrok dengan data yang ada (nama/kode kembar, sudah dibatalkan, batas perangkat).',
+  410: 'Sudah tidak berlaku (mis. undangan dibatalkan/kedaluwarsa).',
   422: 'Isian sah tetapi melanggar aturan bisnis (mis. rentang tanggal, menu tidak dikenal).',
 }
 

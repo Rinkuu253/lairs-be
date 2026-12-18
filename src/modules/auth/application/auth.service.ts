@@ -25,11 +25,26 @@ export const toTenantView = (t: Tenant): TenantView => ({
   onboardedAt: t.onboardedAt ? t.onboardedAt.toISOString() : null,
 })
 
+/** isPlatformAdmin: email ada di env PLATFORM_ADMIN_EMAILS (boleh mengundang akun kafe baru). */
+export interface OwnerView {
+  id: string
+  name: string
+  email: string
+  isPlatformAdmin: boolean
+}
+
 export interface AuthSession {
   accessToken: string
   refreshToken: string
   tenant: TenantView
-  owner: { id: string; name: string; email: string }
+  owner: OwnerView
+}
+
+export interface NewAccountInput {
+  cafeName: string
+  ownerName: string
+  email: string
+  password: string
 }
 
 export class AuthService {
@@ -41,18 +56,34 @@ export class AuthService {
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
     private readonly refreshTtlDays: number,
-    private readonly options: { allowRegister: boolean } = { allowRegister: true },
+    private readonly options: { allowRegister: boolean; platformAdminEmails?: string[] } = { allowRegister: true },
   ) {}
+
+  isPlatformAdmin(email: string) {
+    return (this.options.platformAdminEmails ?? []).includes(normalizeEmail(email))
+  }
+
+  private ownerView(owner: Owner): OwnerView {
+    return { id: owner.id, name: owner.name, email: owner.email, isPlatformAdmin: this.isPlatformAdmin(owner.email) }
+  }
 
   /** Konfigurasi publik untuk halaman masuk (tanpa login). */
   publicConfig() {
     return { allowRegister: this.options.allowRegister }
   }
 
-  async register(input: { cafeName: string; ownerName: string; email: string; password: string }) {
+  async register(input: NewAccountInput) {
     if (!this.options.allowRegister) {
       throw new AppError('REGISTRATION_CLOSED', 'Pendaftaran akun kafe baru sedang ditutup', 403)
     }
+    return this.createAccount(input)
+  }
+
+  /**
+   * Buat tenant + akun pemilik + data bawaan, lalu terbitkan sesi. Dipakai `register` (bila dibuka)
+   * dan penerimaan undangan (tidak terpengaruh ALLOW_REGISTER).
+   */
+  async createAccount(input: NewAccountInput) {
     const email = normalizeEmail(input.email)
     if (await this.repo.findOwnerByEmail(email)) {
       throw conflict('EMAIL_TAKEN', 'Email sudah terdaftar')
@@ -116,10 +147,7 @@ export class AuthService {
     if (!owner) throw unauthorized()
     const tenant = await this.repo.findTenantById(owner.tenantId)
     if (!tenant) throw unauthorized()
-    return {
-      tenant: toTenantView(tenant),
-      owner: { id: owner.id, name: owner.name, email: owner.email },
-    }
+    return { tenant: toTenantView(tenant), owner: this.ownerView(owner) }
   }
 
   private async issueSession(owner: Owner, tenant: Tenant): Promise<AuthSession> {
@@ -137,7 +165,7 @@ export class AuthService {
       accessToken,
       refreshToken: token,
       tenant: toTenantView(tenant),
-      owner: { id: owner.id, name: owner.name, email: owner.email },
+      owner: this.ownerView(owner),
     }
   }
 }

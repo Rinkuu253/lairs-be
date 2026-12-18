@@ -8,7 +8,12 @@ const Tenant = t.Object({
   name: t.String(),
   onboardedAt: t.Nullable(t.String({ description: 'Null = akun baru; frontend menampilkan onboarding pemilik sampai `POST /onboarding/complete`.' })),
 })
-const Owner = t.Object({ id: t.String(), name: t.String(), email: t.String() })
+const Owner = t.Object({
+  id: t.String(),
+  name: t.String(),
+  email: t.String(),
+  isPlatformAdmin: t.Boolean({ description: 'true = email ada di env `PLATFORM_ADMIN_EMAILS`; boleh mengundang akun kafe baru (tag Undangan).' }),
+})
 const AuthSession = t.Object({
   accessToken: t.String(),
   refreshToken: t.String(),
@@ -16,6 +21,8 @@ const AuthSession = t.Object({
   owner: Owner,
 })
 const Email = t.String({ format: 'email', maxLength: 254 })
+
+export { AuthSession as AuthSessionSchema }
 
 export const authRoutes = (auth: ReturnType<typeof authPlugin>, svc: AuthService) =>
   new Elysia({ prefix: '/auth', tags: ['Auth'] })
@@ -31,7 +38,7 @@ export const authRoutes = (auth: ReturnType<typeof authPlugin>, svc: AuthService
         password: t.String({ minLength: 8, maxLength: 200 }),
       }),
       response: { 201: Envelope(AuthSession), ...Errors(400, 403, 409) },
-      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Belum ada karyawan: `tenant.onboardedAt` bernilai null dan frontend membuka onboarding (PIN pemilik lewat `PUT /onboarding/owner`). Langsung mengembalikan sesi login.\n\nBisa dimatikan lewat env `ALLOW_REGISTER=false`: endpoint ini lalu menolak `403 REGISTRATION_CLOSED` (walau frontend dipaksa). Frontend membaca status ini dari `GET /config`.' },
+      detail: { summary: 'Daftar kafe baru beserta akun pemilik', description: 'Membuat tenant, satu outlet, akun pemilik, profil outlet, pengaturan struk bawaan, dan aturan pajak bawaan (PB1 10%, Service 5%, PPN 11% nonaktif). Belum ada karyawan: `tenant.onboardedAt` bernilai null dan frontend membuka onboarding (PIN pemilik lewat `PUT /onboarding/owner`). Langsung mengembalikan sesi login.\n\n**Bawaan tertutup** (env `ALLOW_REGISTER` kosong/false): endpoint ini menolak `403 REGISTRATION_CLOSED`, akun baru hanya lewat undangan (`POST /invitations/{token}/accept`). Buka dengan `ALLOW_REGISTER=true`. Frontend membaca status ini dari `GET /config`.' },
     })
     .post('/login', async ({ body }) => ok(await svc.login(body)), {
       body: t.Object({ email: Email, password: t.String({ minLength: 1 }) }),

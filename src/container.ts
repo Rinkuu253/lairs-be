@@ -45,6 +45,9 @@ import { SavedOrdersService } from './modules/saved-orders/application/saved-ord
 import { DrizzleSavedOrderRepository } from './modules/saved-orders/infrastructure/drizzle-saved-order.repository'
 import { OnboardingService } from './modules/onboarding/application/onboarding.service'
 import { DrizzleOnboardingRepository } from './modules/onboarding/infrastructure/drizzle-onboarding.repository'
+import { InvitationsService } from './modules/invitations/application/invitations.service'
+import { DrizzleInvitationRepository } from './modules/invitations/infrastructure/drizzle-invitation.repository'
+import { NoopMailer, ResendMailer } from './infrastructure/mail/mailer'
 import { TaxesService } from './modules/taxes/application/taxes.service'
 import { DrizzleTaxRuleRepository } from './modules/taxes/infrastructure/drizzle-tax-rule.repository'
 
@@ -78,19 +81,26 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const cash = new CashService(new DrizzleCashRepository(db), businessDay)
   const savedOrders = new SavedOrdersService(new DrizzleSavedOrderRepository(db), clock)
 
+  const auth = new AuthService(
+    authRepo,
+    new BunPasswordHasher(),
+    accessTokens,
+    opaque,
+    ids,
+    clock,
+    config.refreshTokenTtlDays,
+    { allowRegister: config.allowRegister, platformAdminEmails: config.platformAdminEmails },
+  )
+  const mailer = config.resendApiKey ? new ResendMailer(config.resendApiKey, config.mailFrom) : new NoopMailer()
+
   return {
     config,
     accessTokens,
-    auth: new AuthService(
-      authRepo,
-      new BunPasswordHasher(),
-      accessTokens,
-      opaque,
-      ids,
-      clock,
-      config.refreshTokenTtlDays,
-      { allowRegister: config.allowRegister },
-    ),
+    auth,
+    invitations: new InvitationsService(new DrizzleInvitationRepository(db), authRepo, auth, opaque, mailer, ids, clock, {
+      appUrl: config.appUrl,
+      ttlDays: config.invitationTtlDays,
+    }),
     devices: new DevicesService(deviceRepo, opaque, ids, clock),
     employees: new EmployeesService(employeeRepo, new Pbkdf2PinHasher(), ids, clock),
     employeeSessions: new EmployeeSessionsService(new DrizzleEmployeeSessionRepository(db), employeeRepo, ids, clock),

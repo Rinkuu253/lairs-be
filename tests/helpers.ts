@@ -12,7 +12,8 @@ export const setupApp = async () => {
   const { db, close } = createDatabase(TEST_DB)
   await db.execute(sql`drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;`)
   await runMigrations(TEST_DB)
-  const config = { ...loadConfig(), databaseUrl: TEST_DB, uploadDir: `/tmp/laris-test-uploads-${process.pid}` }
+  // Tes lama mendaftar lewat /auth/register; produksi bawaan tertutup (undangan).
+  const config = { ...loadConfig(), databaseUrl: TEST_DB, uploadDir: `/tmp/laris-test-uploads-${process.pid}`, allowRegister: true }
   const app = buildApp(buildContainer(config, db))
   const call = makeCaller(app)
   /** App kedua di DB yang sama dengan konfigurasi lain (mis. ALLOW_REGISTER=false), tanpa mengosongkan DB. */

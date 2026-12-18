@@ -522,7 +522,7 @@ Keputusan Mat 2026-12-17. Menggantikan aturan lama "1 perangkat kasir per outlet
 |---|---|---|
 | GET | `/config` (tanpa token) | `{ allowRegister, limits: { devices: 5, employees: 5, employeeSessionStaleMinutes: 720 } }` |
 
-- Env backend `ALLOW_REGISTER` (bawaan `true`; `false`/`0`/`no`/`off` = mati). Saat mati, `POST /auth/register` ditolak `403 REGISTRATION_CLOSED` walau frontend dipaksa; login akun lama tetap jalan.
+- Env backend `ALLOW_REGISTER` (bawaan `false` sejak 2026-12-18, lihat Undangan; `true` = daftar publik dibuka). Saat mati, `POST /auth/register` ditolak `403 REGISTRATION_CLOSED` walau frontend dipaksa; login akun lama tetap jalan.
 - Frontend membaca `/config` di halaman masuk dan menyembunyikan "Daftarkan kafe" bila `allowRegister` false (atau bila `/config` tidak bisa dibaca). Mode lokal tanpa server tidak terpengaruh.
 
 ### Lapis 1: sesi akun kafe = perangkat terdaftar
@@ -590,3 +590,34 @@ Keputusan Mat 2026-12-17: transaksi yang salah atau dobel dibatalkan (void) dari
 - `GET /sync/pull` menambah `voidedOrders: [{ orderId, voidedAt, reason }]` (batal sejak `since`; semua bila kosong). Perangkat menandai order lokal `voidedAt`, sehingga laporan, dashboard, dan rekap kas lokal juga tidak menghitungnya.
 - `order.paid` menerima `order.savedOrderId` (opsional): pesanan tersimpan asal order. Bila pesanan tersimpan yang sama sudah dibayar lewat order lain yang belum batal, order baru tetap diterima tetapi berstatus `conflict` dengan flag `saved_order_paid_twice`. Area kelola > Transaksi dan void menampilkannya sebagai "Kemungkinan dobel" (filter "Perlu ditinjau").
 - Catatan: pesanan tersimpan di frontend saat ini masih per perangkat (IndexedDB), jadi dobel lintas perangkat belum bisa terjadi; penanda ini berjaga untuk saat pesanan tersimpan disinkronkan lewat `/saved-orders`.
+
+## Undangan akun kafe (2026-12-18)
+
+Keputusan Mat: user tidak boleh mendaftar sendiri. Akun kafe baru hanya lewat undangan dari admin platform.
+
+- Admin platform = akun pemilik yang emailnya ada di env `PLATFORM_ADMIN_EMAILS` (dipisah koma). Respons login/`/auth/me`/accept kini punya `owner.isPlatformAdmin: boolean`.
+- `ALLOW_REGISTER` bawaan `false`: `POST /auth/register` ditolak `403 REGISTRATION_CLOSED`.
+- Tautan: `<APP_URL>/undangan/<token>` (APP_URL bawaan origin CORS pertama). Token acak 32 byte, disimpan hash sha256, jadi tautan hanya tampil sekali (saat buat/terbit ulang). Berlaku `INVITATION_TTL_DAYS` (bawaan 7) hari. Satu undangan aktif per email.
+- Email dikirim lewat Resend bila `RESEND_API_KEY` diisi (`MAIL_FROM`), selain itu `emailSent: false` + `emailError` dan admin membagikan tautan manual (salin/WhatsApp).
+
+### Admin platform (token pemilik, selain admin `403 FORBIDDEN`)
+
+| Method | Path | Body | Respons |
+|---|---|---|---|
+| GET | `/admin/invitations` | | `Invitation[]` terbaru dulu |
+| POST | `/admin/invitations` | `{ email, cafeName?, sendEmail? = true }` | 201 `{ invitation, inviteUrl, emailSent, emailError }`; 409 `EMAIL_TAKEN` bila email sudah punya akun |
+| POST | `/admin/invitations/:id/renew` | `{ sendEmail? }` | 200 sama seperti di atas; tautan lama mati; 409 `INVITATION_USED` |
+| DELETE | `/admin/invitations/:id` | | 200 `Invitation` (status `revoked`); 409 `INVITATION_USED` |
+
+`Invitation = { id, email, cafeName|null, status: 'pending'|'accepted'|'revoked'|'expired', expiresAt, acceptedAt|null, revokedAt|null, createdAt }`
+
+### Penerima (tanpa login)
+
+| Method | Path | Body | Respons |
+|---|---|---|---|
+| GET | `/invitations/:token` | | `{ email, cafeName|null, expiresAt }` |
+| POST | `/invitations/:token/accept` | `{ cafeName, ownerName, password (min 8) }` | 201 `AuthSession` (sama seperti register; `tenant.onboardedAt` null -> onboarding) |
+
+Error penerima: `404 INVITATION_INVALID` (token tidak dikenal), `409 INVITATION_USED`, `410 INVITATION_REVOKED`, `410 INVITATION_EXPIRED`.
+
+Migrasi: `drizzle/0009_invitations.sql` (tabel `invitations`).

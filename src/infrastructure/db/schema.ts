@@ -70,6 +70,32 @@ export const refreshTokens = pgTable(
   (t) => [uniqueIndex('refresh_tokens_hash_uq').on(t.tokenHash)],
 )
 
+/**
+ * Undangan akun kafe. Pendaftaran publik ditutup: admin platform (env PLATFORM_ADMIN_EMAILS)
+ * menambahkan email, penerima membuka tautan /undangan/<token> lalu membuat akun pemiliknya.
+ * Token hanya disimpan sebagai hash sha256.
+ */
+export const invitations = pgTable(
+  'invitations',
+  {
+    id: uuid('id').primaryKey(),
+    email: text('email').notNull(),
+    /** Usulan nama kafe, boleh diubah penerima saat menerima undangan. */
+    cafeName: text('cafe_name'),
+    tokenHash: text('token_hash').notNull(),
+    invitedByOwnerId: uuid('invited_by_owner_id').references(() => owners.id),
+    expiresAt: ts('expires_at').notNull(),
+    acceptedAt: ts('accepted_at'),
+    acceptedTenantId: uuid('accepted_tenant_id').references(() => tenants.id),
+    revokedAt: ts('revoked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('invitations_token_hash_uq').on(t.tokenHash),
+    index('invitations_email_idx').on(sql`lower(${t.email})`),
+  ],
+)
+
 export const devices = pgTable(
   'devices',
   {

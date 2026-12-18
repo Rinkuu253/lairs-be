@@ -44,3 +44,16 @@ export interface OpaqueTokenService {
 export interface FileStorage {
   save(key: string, data: ArrayBuffer, contentType: string): Promise<string>
 }
+
+export interface MailMessage {
+  to: string
+  subject: string
+  html: string
+  text: string
+}
+
+/** Pengirim email. `enabled` false = tidak ada penyedia email; pemanggil menyalin tautan manual. */
+export interface Mailer {
+  readonly enabled: boolean
+  send(message: MailMessage): Promise<void>
+}

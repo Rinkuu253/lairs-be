@@ -64,6 +64,13 @@
       "when": 1797499975912,
       "tag": "0008_order_saved_order",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797560070131,
+      "tag": "0009_invitations",
+      "breakpoints": true
     }
   ]
 }

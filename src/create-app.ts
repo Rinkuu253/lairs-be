@@ -20,6 +20,7 @@ import { attendanceRoutes } from './modules/attendance/presentation/attendance.r
 import { cashRoutes } from './modules/cash/presentation/cash.routes'
 import { savedOrdersRoutes } from './modules/saved-orders/presentation/saved-orders.routes'
 import { taxesRoutes } from './modules/taxes/presentation/taxes.routes'
+import { invitationAdminRoutes, invitationPublicRoutes } from './modules/invitations/presentation/invitations.routes'
 import { onboardingRoutes } from './modules/onboarding/presentation/onboarding.routes'
 import { syncPayloadSchemas } from './modules/sync/presentation/sync.schemas'
 import { authPlugin } from './presentation/http/plugins/auth'
@@ -31,6 +32,8 @@ export const buildApp = (c: Container) => {
   const api = new Elysia({ prefix: '/api/v1' })
     .use(configRoutes(c.auth))
     .use(authRoutes(auth, c.auth))
+    .use(invitationPublicRoutes(c.invitations))
+    .use(invitationAdminRoutes(auth, c.invitations))
     .use(onboardingRoutes(auth, c.onboarding))
     .use(devicesRoutes(auth, c.devices))
     .use(employeesRoutes(auth, c.employees))
@@ -78,6 +81,7 @@ export const buildApp = (c: Container) => {
           },
           tags: [
             { name: 'Auth', description: 'Akun pemilik: daftar kafe, masuk, perbarui token.' },
+            { name: 'Undangan', description: 'Akun kafe baru hanya lewat undangan: admin platform (env `PLATFORM_ADMIN_EMAILS`) menambahkan email, penerima membuka tautan `/undangan/<token>` dan membuat akunnya.' },
             { name: 'Onboarding', description: 'Persiapan akun baru setelah daftar: PIN pemilik, status langkah, tandai selesai.' },
             { name: 'Perangkat', description: 'Perangkat terdaftar = sesi akun kafe. Maksimal 5 perangkat aktif per akun.' },
             { name: 'Sesi karyawan', description: 'Sesi user/karyawan (PIN) per perangkat. Satu karyawan hanya aktif di satu perangkat.' },
