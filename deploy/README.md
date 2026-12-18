@@ -78,3 +78,14 @@ Selama VPS Biznet belum siap, backend jalan sebagai fungsi serverless di Vercel
 - Upload logo tidak awet (filesystem fungsi sementara). Abaikan dulu untuk testing.
 - Migrasi: `DATABASE_URL=<url pooler port 5432 atau direct> bun run db:migrate` dari mesin yang bisa menjangkau Supabase,
   atau jalankan isi `drizzle/*.sql` lewat SQL editor Supabase dengan `SET ROLE laris_app;` lalu catat hash-nya di `drizzle.__drizzle_migrations`.
+
+## Coolify (Docker Compose)
+
+File: `docker-compose.coolify.yml` di root repo (API + Postgres 16 satu stack).
+
+1. New Resource → Public/Private Repository → repo `lairs-be`, branch `main`.
+2. Build Pack: **Docker Compose**, Docker Compose Location: `/docker-compose.coolify.yml`.
+3. Service `api` → Domains: isi domain API (mis. `https://api.contoh.id`). Port 3000 sudah diatur.
+4. Environment Variables: isi `CORS_ORIGINS` (domain frontend), `PLATFORM_ADMIN_EMAILS`, `APP_URL`; opsional `RESEND_API_KEY`.
+   Password DB (`SERVICE_PASSWORD_POSTGRES`) dan `JWT_SECRET` (`SERVICE_PASSWORD_64_JWT`) dibuat otomatis oleh Coolify.
+5. Deploy. Database dibuat dan dimigrasi otomatis saat API start.
