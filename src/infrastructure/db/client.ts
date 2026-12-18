@@ -12,6 +12,8 @@ export const createDatabase = (url: string) => {
     prepare: !transactionPooler,
     // Serverless: tutup koneksi menganggur (detik), agar tidak menumpuk di pooler. 0 = tidak pernah.
     idle_timeout: Number(process.env.DATABASE_IDLE_TIMEOUT ?? 0) || undefined,
+    // Gagal cepat bila host DB salah/tak terjangkau, agar error terlihat di log.
+    connect_timeout: Number(process.env.DATABASE_CONNECT_TIMEOUT ?? 10),
     onnotice: () => {},
   })
   const db = drizzle(sql, { schema, casing: 'snake_case' })
