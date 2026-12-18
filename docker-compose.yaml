@@ -1,12 +1,14 @@
-# API Laris. Jalankan dari root repo: docker compose up -d --build
+# API Laris. Coolify (Docker Compose build pack) atau: docker compose up -d --build
+# Tanpa port publik: pasang domain di service `api` (port 3000) di Coolify; proxy Coolify lewat jaringan Docker.
+# Jalan lokal tanpa Coolify? Tambahkan sementara: ports: ['3000:3000'].
 # Wajib isi env: DATABASE_URL (Postgres yang sudah ada), JWT_SECRET.
 # Database di DATABASE_URL dibuat (bila belum ada) & dimigrasi otomatis saat API start.
 services:
   api:
     build: .
     restart: unless-stopped
-    ports:
-      - '${API_PORT:-3000}:3000'
+    expose:
+      - '3000'
     environment:
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL wajib diisi}
@@ -22,6 +24,12 @@ services:
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-30}
     volumes:
       - uploads:/app/uploads
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
 volumes:
   uploads:
