@@ -53,7 +53,7 @@ export class DrizzleDeviceRepository implements DeviceRepository {
       const rows = await tx
         .update(devices)
         // kode dibebaskan agar bisa dipakai perangkat pengganti
-        .set({ revokedAt: at, code: `${id.slice(0, 8)}-revoked` })
+        .set({ revokedAt: at, code: `revoked-${id}` })
         .where(and(eq(devices.tenantId, tenantId), eq(devices.id, id), isNull(devices.revokedAt)))
         .returning({ id: devices.id })
       if (rows.length === 0) return false

@@ -53,6 +53,22 @@ describe('sesi akun: maksimal 5 perangkat', () => {
   })
 })
 
+describe('cabut beberapa perangkat yang didaftarkan berdekatan', () => {
+  test('dua perangkat dicabut berturut-turut tidak bentrok kode (UUIDv7 berawalan sama)', async () => {
+    const a = await h.call('POST', '/api/v1/devices', { token, body: { name: 'X', code: 'TMPA' } })
+    expect(a.status).toBe(409) // akun sudah penuh 5 perangkat
+    const r1 = await h.call('DELETE', `/api/v1/devices/${dev[3]!.id}`, { token })
+    const r2 = await h.call('DELETE', `/api/v1/devices/${dev[4]!.id}`, { token })
+    expect([r1.status, r2.status]).toEqual([200, 200])
+    // daftarkan lagi dua perangkat pengganti supaya tes berikutnya tetap punya 5 perangkat aktif
+    for (const [i, code] of [[3, 'KSR4B'], [4, 'KSR5B']] as const) {
+      const r = await h.call('POST', '/api/v1/devices', { token, body: { name: code, code } })
+      expect(r.status).toBe(201)
+      dev[i] = { id: r.json.data.device.id, token: r.json.data.deviceToken }
+    }
+  })
+})
+
 describe('user: maksimal 5 karyawan aktif', () => {
   test('keenam ditolak; nonaktif membebaskan slot; aktifkan lagi ditolak bila penuh', async () => {
     const pins = ['246813', '135792', '864209', '975318', '582913']
