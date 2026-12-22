@@ -6,8 +6,8 @@ import type { EmployeeRepository } from '../../employees/application/ports'
 import { toDeviceEmployee } from '../../employees/domain/employee'
 import type { DiscountRepository } from '../../discounts/application/ports'
 import { toPublicDiscount } from '../../discounts/domain/discount'
-import type { AddonRepository, CategoryRepository, MenuItemRepository } from '../../menu/application/ports'
-import { toPublicAddon, toPublicCategory, toPublicMenuItem } from '../../menu/domain/menu'
+import type { AddonGroupRepository, AddonRepository, CategoryRepository, MenuItemRepository } from '../../menu/application/ports'
+import { toPublicAddon, toPublicAddonGroup, toPublicCategory, toPublicMenuItem } from '../../menu/domain/menu'
 import type { OutletProfileRepository, PaymentSettingsRepository, ReceiptSettingsRepository } from '../../settings/application/ports'
 import { defaultOutletProfile } from '../../settings/domain/outlet-profile'
 import { defaultReceiptSettings } from '../../settings/domain/receipt-settings'
@@ -60,6 +60,7 @@ export class SyncService {
     private readonly payments: PaymentSettingsRepository,
     private readonly master: {
       addons: AddonRepository
+      addonGroups: AddonGroupRepository
       discounts: DiscountRepository
       profiles: OutletProfileRepository
       members: MemberRepository
@@ -89,10 +90,11 @@ export class SyncService {
       this.master.members.changedSince(device.tenantId, since),
       this.master.memberService.settings(device.tenantId),
     ])
-    const [taxRules, savedOrders, voidedOrders] = await Promise.all([
+    const [taxRules, savedOrders, voidedOrders, addonGroups] = await Promise.all([
       this.ops.taxes.list(device.tenantId),
       this.ops.savedOrders.changedSince(device.tenantId, since),
       this.repo.voidedSince(device.tenantId, since),
+      this.master.addonGroups.changedSince(device.tenantId, since),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -105,6 +107,7 @@ export class SyncService {
       receiptSettings: receiptSettings ?? defaultReceiptSettings(),
       outletProfile: profile ?? defaultOutletProfile(tenant!.name),
       addons: addons.map(toPublicAddon),
+      addonGroups: addonGroups.map(toPublicAddonGroup),
       discounts: discounts.map(toPublicDiscount),
       tables: tables.map(toPublicTable),
       paymentSettings: paymentSettings ?? defaultPaymentSettings(),

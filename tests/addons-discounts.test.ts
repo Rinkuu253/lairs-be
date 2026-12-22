@@ -61,6 +61,59 @@ describe('add-on bersama', () => {
   })
 })
 
+describe('kategori add-on', () => {
+  test('buat, aturan pilihan, pasang ke menu', async () => {
+    const rice = await h.call('POST', '/api/v1/addon-groups', {
+      token: s.token,
+      body: { name: ' Nasi ', required: true, maxSelect: 3, options: [{ name: 'Nasi putih', price: 0 }, { name: 'Nasi uduk', price: 3000 }] },
+    })
+    expect(rice.status).toBe(201)
+    // Pilih satu: batas maksimal diabaikan.
+    expect(rice.json.data).toMatchObject({ name: 'Nasi', required: true, multiple: false, maxSelect: null, sort: 1 })
+    expect(rice.json.data.options[0]).toMatchObject({ name: 'Nasi putih', price: 0, available: true })
+    const topping = await h.call('POST', '/api/v1/addon-groups', {
+      token: s.token,
+      body: { name: 'Topping', multiple: true, options: [{ name: 'Keju', price: 5000 }] },
+    })
+    expect(topping.json.data).toMatchObject({ required: false, multiple: true, maxSelect: null, sort: 2 })
+    s.rice = rice.json.data
+    s.topping = topping.json.data
+
+    const m = await h.call('PATCH', `/api/v1/menu-items/${s.ame.id}`, { token: s.token, body: { addonGroupIds: [s.rice.id, s.topping.id, s.rice.id] } })
+    expect(m.json.data.addonGroupIds).toEqual([s.rice.id, s.topping.id])
+    expect(m.json.data.addonIds).toEqual([s.shot.id])
+    const bad = await h.call('PATCH', `/api/v1/menu-items/${s.ame.id}`, { token: s.token, body: { addonGroupIds: [uuid()] } })
+    expect(bad.status).toBe(422)
+    expect(bad.json.error.code).toBe('ADDON_GROUP_NOT_FOUND')
+  })
+
+  test('ubah: id pilihan tetap, batas hilang saat kembali ke pilih satu', async () => {
+    const path = `/api/v1/addon-groups/${s.topping.id}`
+    const max = await h.call('PATCH', path, { token: s.token, body: { maxSelect: 2, options: [...s.topping.options, { name: 'Telur', price: 4000 }] } })
+    expect(max.json.data.maxSelect).toBe(2)
+    expect(max.json.data.options[0].id).toBe(s.topping.options[0].id)
+    const rename = await h.call('PATCH', path, { token: s.token, body: { name: 'Ekstra' } })
+    expect(rename.json.data).toMatchObject({ name: 'Ekstra', maxSelect: 2 })
+    expect(rename.json.data.options).toHaveLength(2)
+    const single = await h.call('PATCH', path, { token: s.token, body: { multiple: false } })
+    expect(single.json.data).toMatchObject({ multiple: false, maxSelect: null })
+    expect((await h.call('PATCH', path, { token: s.token, body: { options: [] } })).status).toBe(400)
+  })
+
+  test('hapus = soft delete dan ikut sync pull; tenant lain tidak bisa mengubah', async () => {
+    const other = await h.call('POST', '/api/v1/auth/register', {
+      body: { cafeName: 'Lain', ownerName: 'X', email: 'lain@example.com', password: 'rahasia123' },
+    })
+    expect((await h.call('PATCH', `/api/v1/addon-groups/${s.rice.id}`, { token: other.json.data.accessToken, body: { name: 'Y' } })).status).toBe(404)
+    expect((await h.call('DELETE', `/api/v1/addon-groups/${s.topping.id}`, { token: s.token })).status).toBe(200)
+    expect((await h.call('GET', '/api/v1/addon-groups', { token: s.token })).json.data.map((g: any) => g.name)).toEqual(['Nasi'])
+    const d = (await h.call('GET', '/api/v1/sync/pull', { device: s.device })).json.data
+    expect(d.addonGroups.find((g: any) => g.id === s.topping.id).deleted).toBe(true)
+    expect(d.addonGroups.find((g: any) => g.id === s.rice.id).options).toHaveLength(2)
+    expect(d.menuItems.find((m: any) => m.id === s.ame.id).addonGroupIds).toEqual([s.rice.id, s.topping.id])
+  })
+})
+
 describe('diskon', () => {
   test('buat dan validasi', async () => {
     const member = await h.call('POST', '/api/v1/discounts', {

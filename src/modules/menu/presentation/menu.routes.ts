@@ -23,6 +23,7 @@ export const MenuItem = t.Object({
   available: t.Boolean(),
   addons: t.Array(Addon),
   addonIds: t.Array(t.String()),
+  addonGroupIds: t.Array(t.String()),
   deleted: t.Boolean(),
   updatedAt: t.String(),
 })
@@ -39,6 +40,7 @@ const MenuItemBody = {
   available: t.Optional(t.Boolean()),
   addons: t.Optional(t.Array(AddonInput, { maxItems: 50 })),
   addonIds: t.Optional(t.Array(t.String({ format: 'uuid' }), { maxItems: 50, description: 'Add-on bersama yang tampil di menu ini' })),
+  addonGroupIds: t.Optional(t.Array(t.String({ format: 'uuid' }), { maxItems: 50, description: 'Kategori add-on yang tampil di menu ini' })),
 }
 export const SharedAddon = t.Object({
   id: t.String(),
@@ -53,6 +55,34 @@ const SharedAddonBody = {
   name: t.String({ minLength: 1, maxLength: 60 }),
   price: Rupiah,
   available: t.Optional(t.Boolean()),
+  sort: t.Optional(t.Integer()),
+}
+
+export const AddonGroup = t.Object({
+  id: t.String(),
+  name: t.String(),
+  required: t.Boolean({ description: 'Kasir wajib memilih minimal satu' }),
+  multiple: t.Boolean({ description: 'Boleh memilih lebih dari satu' }),
+  maxSelect: t.Nullable(t.Integer({ description: 'Batas pilihan bila multiple; null = tanpa batas' })),
+  options: t.Array(t.Object({ id: t.String(), name: t.String(), price: t.Integer(), available: t.Boolean() })),
+  sort: t.Integer(),
+  deleted: t.Boolean(),
+  updatedAt: t.String(),
+})
+const AddonGroupBody = {
+  name: t.String({ minLength: 1, maxLength: 60 }),
+  required: t.Optional(t.Boolean()),
+  multiple: t.Optional(t.Boolean()),
+  maxSelect: t.Optional(t.Nullable(t.Integer({ minimum: 2, maximum: 50, description: 'Diabaikan (null) bila multiple = false' }))),
+  options: t.Array(
+    t.Object({
+      id: t.Optional(t.String({ format: 'uuid' })),
+      name: t.String({ minLength: 1, maxLength: 60 }),
+      price: Rupiah,
+      available: t.Optional(t.Boolean()),
+    }),
+    { minItems: 1, maxItems: 50 },
+  ),
   sort: t.Optional(t.Integer()),
 }
 
@@ -135,6 +165,33 @@ export const menuRoutes = (auth: ReturnType<typeof authPlugin>, svc: MenuService
       params: Id,
       response: { 200: Envelope(OkSchema), ...Errors(401, 404) },
       detail: { summary: 'Hapus add-on bersama', description: 'Soft delete; otomatis hilang dari kasir.' },
+    })
+    .get('/addon-groups', async ({ owner }) => ok(await svc.listAddonGroups(owner.tenantId)), {
+      owner: true,
+      response: { 200: Envelope(t.Array(AddonGroup)), ...Errors(401) },
+      detail: { summary: 'Daftar kategori add-on', description: 'Kelompok pilihan dengan aturan wajib/opsional dan pilih satu/lebih dari satu. Dipasang ke menu lewat `menuItems[].addonGroupIds`.' },
+    })
+    .post('/addon-groups', async ({ owner, body, set }) => {
+      set.status = 201
+      return ok(await svc.createAddonGroup(owner.tenantId, body))
+    }, {
+      owner: true,
+      body: t.Object(AddonGroupBody),
+      response: { 201: Envelope(AddonGroup), ...Errors(400, 401) },
+      detail: { summary: 'Tambah kategori add-on' },
+    })
+    .patch('/addon-groups/:id', async ({ owner, params, body }) => ok(await svc.updateAddonGroup(owner.tenantId, params.id, body)), {
+      owner: true,
+      params: Id,
+      body: t.Partial(t.Object(AddonGroupBody)),
+      response: { 200: Envelope(AddonGroup), ...Errors(400, 401, 404) },
+      detail: { summary: 'Ubah kategori add-on', description: 'Mengirim `options` mengganti seluruh pilihan; sertakan `id` pilihan lama agar tetap dikenali.' },
+    })
+    .delete('/addon-groups/:id', async ({ owner, params }) => ok(await svc.deleteAddonGroup(owner.tenantId, params.id)), {
+      owner: true,
+      params: Id,
+      response: { 200: Envelope(OkSchema), ...Errors(401, 404) },
+      detail: { summary: 'Hapus kategori add-on', description: 'Soft delete; otomatis hilang dari kasir.' },
     })
     .delete('/menu-items/:id', async ({ owner, params }) => ok(await svc.deleteMenuItem(owner.tenantId, params.id)), {
       owner: true,

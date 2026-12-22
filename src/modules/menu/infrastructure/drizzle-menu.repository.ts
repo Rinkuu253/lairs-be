@@ -1,12 +1,13 @@
 import { and, asc, eq, gt, inArray } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { addons, categories, menuItems } from '../../../infrastructure/db/schema'
-import type { AddonRepository, CategoryRepository, MenuItemRepository } from '../application/ports'
-import type { Category, MenuItem, SharedAddon } from '../domain/menu'
+import { addonGroups, addons, categories, menuItems } from '../../../infrastructure/db/schema'
+import type { AddonGroupRepository, AddonRepository, CategoryRepository, MenuItemRepository } from '../application/ports'
+import type { AddonGroup, Category, MenuItem, SharedAddon } from '../domain/menu'
 
 const stripCat = ({ createdAt: _c, ...r }: typeof categories.$inferSelect): Category => r
 const stripItem = ({ createdAt: _c, ...r }: typeof menuItems.$inferSelect): MenuItem => r
 const stripAddon = ({ createdAt: _c, ...r }: typeof addons.$inferSelect): SharedAddon => r
+const stripGroup = ({ createdAt: _c, ...r }: typeof addonGroups.$inferSelect): AddonGroup => r
 
 export class DrizzleCategoryRepository implements CategoryRepository {
   constructor(private readonly db: Database) {}
@@ -145,5 +146,49 @@ export class DrizzleAddonRepository implements AddonRepository {
       .where(and(eq(addons.tenantId, tenantId), eq(addons.id, id)))
       .returning()
     return r ? stripAddon(r) : null
+  }
+}
+
+export class DrizzleAddonGroupRepository implements AddonGroupRepository {
+  constructor(private readonly db: Database) {}
+
+  async list(tenantId: string) {
+    const rows = await this.db
+      .select()
+      .from(addonGroups)
+      .where(and(eq(addonGroups.tenantId, tenantId), eq(addonGroups.deleted, false)))
+      .orderBy(asc(addonGroups.sort), asc(addonGroups.name))
+    return rows.map(stripGroup)
+  }
+
+  async findManyByIds(tenantId: string, ids: string[]) {
+    if (ids.length === 0) return []
+    const rows = await this.db
+      .select()
+      .from(addonGroups)
+      .where(and(eq(addonGroups.tenantId, tenantId), inArray(addonGroups.id, ids)))
+    return rows.map(stripGroup)
+  }
+
+  async changedSince(tenantId: string, since: Date | null) {
+    const rows = await this.db
+      .select()
+      .from(addonGroups)
+      .where(since ? and(eq(addonGroups.tenantId, tenantId), gt(addonGroups.updatedAt, since)) : eq(addonGroups.tenantId, tenantId))
+    return rows.map(stripGroup)
+  }
+
+  async insert(g: AddonGroup) {
+    const [r] = await this.db.insert(addonGroups).values(g).returning()
+    return stripGroup(r!)
+  }
+
+  async update(tenantId: string, id: string, patch: Partial<AddonGroup>) {
+    const [r] = await this.db
+      .update(addonGroups)
+      .set(patch)
+      .where(and(eq(addonGroups.tenantId, tenantId), eq(addonGroups.id, id)))
+      .returning()
+    return r ? stripGroup(r) : null
   }
 }

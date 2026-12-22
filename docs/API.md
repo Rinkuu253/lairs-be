@@ -101,7 +101,7 @@ Payload `order.voided` / `order.refunded`: `{ id, orderId, amount, reason, appro
 | GET | `/orders?from&to&page&limit` | daftar transaksi |
 | GET/POST | `/categories` | |
 | PATCH/DELETE | `/categories/:id` | |
-| GET/POST | `/menu-items` | body `{ categoryId, name, price, available, addons[], addonIds[] }` |
+| GET/POST | `/menu-items` | body `{ categoryId, name, price, available, addons[], addonIds[], addonGroupIds[] }` |
 | PATCH/DELETE | `/menu-items/:id` | |
 | GET/POST | `/employees` | POST `{ name, role, pin }` (pin polos 4 digit; server menyimpan hash) |
 | PATCH | `/employees/:id` | `{ name?, role?, pin?, active? }` |
@@ -317,6 +317,27 @@ Satu daftar add-on dipakai banyak menu. Add-on per menu (`menuItems[].addons`) t
 - `menuItems[].addonIds: string[]` (default `[]`) menunjuk add-on bersama. POST/PATCH `/menu-items` menerima `addonIds` (maks 50). Server membuang id kembar dan menolak id yang tidak ada atau sudah dihapus (`422 ADDON_NOT_FOUND`).
 - Kasir menawarkan add-on bersama yang `available && !deleted` (urut `sort`), lalu add-on khusus menu. Id yang sudah dihapus diabaikan.
 - Di order, add-on bersama dicatat seperti add-on biasa: `{ addonId: <id add-on bersama>, name, price, isCustom: false }` (nama dan harga disalin).
+
+### Kategori add-on (2026-12-22)
+
+Migrasi backend `0010_addon_groups`. Kategori berisi pilihan sendiri (nama, harga, tersedia) dan aturan pilih. Terpisah dari add-on bersama di atas, yang selalu opsional.
+
+| Method | Path | Body | Respons `data` |
+|---|---|---|---|
+| GET | `/addon-groups` | | `AddonGroup[]` (belum dihapus, urut `sort`, lalu `name`) |
+| POST | `/addon-groups` | `{ name, required?, multiple?, maxSelect?, options[], sort? }` | `AddonGroup` (201) |
+| PATCH | `/addon-groups/:id` | sebagian field di atas | `AddonGroup` |
+| DELETE | `/addon-groups/:id` | | `{ ok: true }` (soft delete) |
+
+`AddonGroup = { id, name, required, multiple, maxSelect: number|null, options: { id, name, price, available }[], sort, deleted, updatedAt }`.
+
+- `required`: kasir wajib memilih minimal satu. `multiple=false`: pilih satu. `multiple=true`: boleh lebih dari satu, `maxSelect` opsional (2 sampai 50, `null` = tanpa batas). Untuk `multiple=false` server selalu menyimpan `maxSelect: null`.
+- `options` 1 sampai 50, `price` rupiah >= 0 (0 = gratis). PATCH `options` mengganti seluruh daftar; sertakan `id` pilihan lama supaya tetap sama.
+- `menuItems[].addonGroupIds: string[]` (default `[]`, maks 50). Id yang tidak ada atau sudah dihapus ditolak `422 ADDON_GROUP_NOT_FOUND`.
+- `/sync/pull` mengirim `addonGroups: AddonGroup[]`, perubahan sejak `since` (yang dihapus dikirim `deleted: true`).
+- Kasir menampilkan pilihan yang `available`. Kategori yang semua pilihannya habis tidak ditampilkan dan tidak menahan pesanan.
+- Aturan wajib dan batas dijaga di layar kasir. Server tidak menolak order yang melanggarnya, supaya order offline tetap masuk saat aturan baru berubah.
+- Di order, pilihan dicatat seperti add-on biasa: `{ addonId: <id pilihan>, name, price, isCustom: false }`.
 
 ### Diskon
 

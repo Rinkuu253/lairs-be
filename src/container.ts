@@ -19,6 +19,7 @@ import { MenuService } from './modules/menu/application/menu.service'
 import { DiscountsService } from './modules/discounts/application/discounts.service'
 import { DrizzleDiscountRepository } from './modules/discounts/infrastructure/drizzle-discount.repository'
 import {
+  DrizzleAddonGroupRepository,
   DrizzleAddonRepository,
   DrizzleCategoryRepository,
   DrizzleMenuItemRepository,
@@ -68,6 +69,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const tableRepo = new DrizzleTableRepository(db)
   const paymentRepo = new DrizzlePaymentSettingsRepository(db)
   const addonRepo = new DrizzleAddonRepository(db)
+  const addonGroupRepo = new DrizzleAddonGroupRepository(db)
   const discountRepo = new DrizzleDiscountRepository(db)
   const profileRepo = new DrizzleOutletProfileRepository(db)
   const memberRepo = new DrizzleMemberRepository(db)
@@ -105,7 +107,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
     employees: new EmployeesService(employeeRepo, new Pbkdf2PinHasher(), ids, clock),
     employeeSessions: new EmployeeSessionsService(new DrizzleEmployeeSessionRepository(db), employeeRepo, ids, clock),
     onboarding: new OnboardingService(new DrizzleOnboardingRepository(db), employeeRepo, new Pbkdf2PinHasher(), ids, clock),
-    menu: new MenuService(categoryRepo, menuItemRepo, ids, clock, addonRepo),
+    menu: new MenuService(categoryRepo, menuItemRepo, ids, clock, addonRepo, addonGroupRepo),
     discounts: new DiscountsService(discountRepo, ids, clock),
     members,
     settings: new SettingsService(
@@ -120,6 +122,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
     tables: new TablesService(tableRepo, ids, clock),
     sync: new SyncService(syncRepo, authRepo, employeeRepo, categoryRepo, menuItemRepo, receiptRepo, clock, tableRepo, paymentRepo, {
       addons: addonRepo,
+      addonGroups: addonGroupRepo,
       discounts: discountRepo,
       profiles: profileRepo,
       members: memberRepo,

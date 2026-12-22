@@ -195,6 +195,8 @@ export const menuItems = pgTable(
     addons: jsonb('addons').$type<MenuAddon[]>().notNull().default([]),
     /** Add-on bersama (tabel addons) yang tampil untuk menu ini. */
     addonIds: jsonb('addon_ids').$type<string[]>().notNull().default([]),
+    /** Kategori add-on (tabel addon_groups) yang tampil untuk menu ini. */
+    addonGroupIds: jsonb('addon_group_ids').$type<string[]>().notNull().default([]),
     deleted: boolean('deleted').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -217,6 +219,33 @@ export const addons = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index('addons_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+export interface AddonGroupOption {
+  id: string
+  name: string
+  price: number
+  available: boolean
+}
+
+/** Kategori add-on: sekelompok pilihan dengan aturan wajib/opsional dan pilih satu/lebih dari satu. */
+export const addonGroups = pgTable(
+  'addon_groups',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    name: text('name').notNull(),
+    required: boolean('required').notNull().default(false),
+    multiple: boolean('multiple').notNull().default(false),
+    /** Batas pilihan untuk multiple; null = tanpa batas. */
+    maxSelect: integer('max_select'),
+    options: jsonb('options').$type<AddonGroupOption[]>().notNull().default([]),
+    sort: integer('sort').notNull().default(0),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('addon_groups_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
 )
 
 // ---------- Diskon ----------
