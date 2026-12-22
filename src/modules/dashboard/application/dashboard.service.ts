@@ -6,7 +6,7 @@ import type { DashboardQueries, DashboardRange } from './ports'
 
 /** Perangkat dianggap belum sinkron bila sinkron terakhir lebih lama dari ini. */
 const STALE_DEVICE_MS = 15 * 60 * 1000
-const MAX_RANGE_DAYS = 90
+const MAX_RANGE_DAYS = 366
 
 export class DashboardService {
   constructor(
@@ -26,7 +26,7 @@ export class DashboardService {
     // pembanding: rentang yang sama, satu minggu sebelumnya
     const prev: DashboardRange = { ...r, from: shiftDate(from, -7), to: shiftDate(to, -7) }
 
-    const [totals, prevTotals, daily, topItems, hourly, payments, orderTypes, channels, custom, events, stale] =
+    const [totals, prevTotals, daily, topItems, hourly, payments, orderTypes, channels, custom, events, stale, itemsSold] =
       await Promise.all([
         this.q.totals(r),
         this.q.totals(prev),
@@ -39,6 +39,7 @@ export class DashboardService {
         this.q.custom(r),
         this.q.events(r),
         this.q.staleDevices(tenantId, new Date(this.clock.now().getTime() - STALE_DEVICE_MS)),
+        this.q.itemsSold(r),
       ])
 
     const weekdays = countWeekdays(from, to)
@@ -52,8 +53,11 @@ export class DashboardService {
         prevTotals.omzet > 0 ? Math.round(((totals.omzet - prevTotals.omzet) / prevTotals.omzet) * 1000) / 1000 : null,
       daily: fillDays(from, to, daily),
       topItems,
+      itemsSold,
+      hourly: byHour(hourly),
       heatmap: hourly.map((h) => ({
-        ...h,
+        dow: h.dow,
+        hour: h.hour,
         count: weekdays[h.dow] ? Math.round((h.count / weekdays[h.dow]!) * 10) / 10 : 0,
       })),
       payments,
@@ -68,6 +72,15 @@ export class DashboardService {
       unsyncedDevices: stale.map((d) => ({ ...d, lastSyncAt: d.lastSyncAt?.toISOString() ?? null })),
     }
   }
+}
+
+const byHour = (rows: { hour: number; omzet: number; count: number }[]) => {
+  const map = new Map<number, { hour: number; omzet: number; count: number }>()
+  for (const r of rows) {
+    const cur = map.get(r.hour) ?? { hour: r.hour, omzet: 0, count: 0 }
+    map.set(r.hour, { hour: r.hour, omzet: cur.omzet + r.omzet, count: cur.count + r.count })
+  }
+  return [...map.values()].sort((a, b) => a.hour - b.hour)
 }
 
 const fillDays = (from: string, to: string, rows: { date: string; omzet: number }[]) => {

@@ -43,6 +43,18 @@ const PullResponse = t.Object({
     t.Object({ orderId: t.String(), voidedAt: t.String(), reason: t.String() }),
     { description: 'Order yang dibatalkan sejak `since` (semua bila kosong). Perangkat menandai order lokal batal supaya laporan lokal tidak menghitungnya.' },
   ),
+  attendances: t.Array(
+    t.Object({
+      id: t.String(),
+      employeeId: t.String(),
+      employeeName: t.String(),
+      role: t.String(),
+      businessDate: t.String(),
+      clockInAt: t.String({ format: 'date-time' }),
+      clockOutAt: t.Nullable(t.String({ format: 'date-time' })),
+    }),
+    { description: 'Selalu lengkap: absensi hari bisnis ini ditambah sesi yang belum absen pulang, dari semua perangkat' },
+  ),
   savedOrders: t.Array(SavedOrder, { description: 'Tanpa since: yang masih open. Dengan since: yang berubah (status bukan open = hapus dari perangkat)' }),
 })
 
@@ -58,7 +70,7 @@ export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService
       device: true,
       query: t.Object({ since: t.Optional(t.String({ description: 'cursor dari pull sebelumnya; kosong = semua' })) }),
       response: { 200: Envelope(PullResponse), ...Errors(401) },
-      detail: { summary: 'Tarik data untuk perangkat kasir', description: 'Menu, kategori, add-on, diskon, meja, member, karyawan (dengan hash PIN), pengaturan, aturan pajak (`taxRules`, selalu lengkap), dan pesanan tersimpan. Kirim `since` = `cursor` dari pull sebelumnya untuk perubahan saja; upsert berdasarkan id dan hapus yang `deleted`.' },
+      detail: { summary: 'Tarik data untuk perangkat kasir', description: 'Menu, kategori, add-on, diskon, meja, member, karyawan (dengan hash PIN), pengaturan, aturan pajak (`taxRules`, selalu lengkap), absensi hari ini, dan pesanan tersimpan. Kirim `since` = `cursor` dari pull sebelumnya untuk perubahan saja; upsert berdasarkan id dan hapus yang `deleted`.' },
     })
     .post('/push', async ({ device, body }) => {
       const results: PushResultT[] = new Array(body.entries.length)

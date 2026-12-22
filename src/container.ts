@@ -49,6 +49,8 @@ import { DrizzleOnboardingRepository } from './modules/onboarding/infrastructure
 import { InvitationsService } from './modules/invitations/application/invitations.service'
 import { DrizzleInvitationRepository } from './modules/invitations/infrastructure/drizzle-invitation.repository'
 import { NoopMailer, ResendMailer } from './infrastructure/mail/mailer'
+import { ReportsService } from './modules/reports/application/reports.service'
+import { SqlReportQueries } from './modules/reports/infrastructure/sql-report.queries'
 import { TaxesService } from './modules/taxes/application/taxes.service'
 import { DrizzleTaxRuleRepository } from './modules/taxes/infrastructure/drizzle-tax-rule.repository'
 
@@ -133,6 +135,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
     cash,
     savedOrders,
     orders: new OrdersService(new DrizzleOrderQueryRepository(db), authRepo, syncRepo, employeeRepo, ids, clock),
+    reports: new ReportsService(new SqlReportQueries(db), businessDay),
     dashboard: new DashboardService(new SqlDashboardQueries(db), authRepo, clock),
   }
 }

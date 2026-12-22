@@ -5,6 +5,8 @@ export interface OrderListQuery {
   to: string
   page: number
   limit: number
+  employeeId?: string
+  excludeVoided?: boolean
 }
 
 export interface OrderListRow {
@@ -16,6 +18,8 @@ export interface OrderListRow {
   table: string | null
   memberName: string | null
   total: number
+  /** Metode pembayaran pertama. */
+  paymentMethod: string | null
   status: 'paid' | 'voided' | 'refunded'
   flags: string[]
   paidAt: string

@@ -31,15 +31,18 @@ export class AttendanceService {
     const [emp] = await this.employees.findManyByIds(device.tenantId, [p.employeeId])
     if (!emp) return { status: 'rejected', reason: 'Karyawan tidak dikenal' }
     const open = await this.repo.findOpen(device.tenantId, p.employeeId)
-    if (open) return { status: 'rejected', reason: `Karyawan masih absen masuk (sesi ${open.id}); kirim attendance.clock_out dulu` }
     const at = new Date(p.clockInAt)
+    const businessDate = businessDateOf(at, await this.businessDay(device.tenantId))
+    // Sudah absen masuk hari ini di perangkat lain: pakai sesi itu. Sesi hari sebelumnya yang lupa
+    // absen pulang dibiarkan terbuka dan tidak menghalangi absen hari ini.
+    if (open && open.businessDate === businessDate) return { status: 'duplicate' }
     await this.repo.insert(record('ok'), {
       id: p.id,
       tenantId: device.tenantId,
       outletId: device.outletId,
       deviceId: device.id,
       employeeId: p.employeeId,
-      businessDate: businessDateOf(at, await this.businessDay(device.tenantId)),
+      businessDate,
       clockInAt: at,
       clockOutAt: null,
     })
@@ -47,14 +50,31 @@ export class AttendanceService {
   }
 
   async clockOut(device: Device, p: ClockOutPayload, record: EntryRecorder): Promise<EntryOutcome> {
-    const a = await this.repo.findById(device.tenantId, p.id)
+    const at = new Date(p.clockOutAt)
+    const known = await this.repo.findById(device.tenantId, p.id)
+    // Absen masuknya dianggap duplikat dari sesi perangkat lain: tutup sesi yang terbuka di hari itu.
+    const open = known ? null : await this.repo.findOpen(device.tenantId, p.employeeId)
+    const a = known ?? (open?.businessDate === businessDateOf(at, await this.businessDay(device.tenantId)) ? open : null)
     if (!a) return { status: 'rejected', reason: 'Sesi absensi tidak ditemukan; kirim attendance.clock_in lebih dulu' }
     if (a.employeeId !== p.employeeId) return { status: 'rejected', reason: 'employeeId tidak sama dengan sesi absen masuk' }
-    const at = new Date(p.clockOutAt)
     if (a.clockOutAt) return a.clockOutAt.getTime() === at.getTime() ? { status: 'duplicate' } : { status: 'rejected', reason: 'Sesi sudah absen pulang' }
     if (at < a.clockInAt) return { status: 'rejected', reason: 'clockOutAt sebelum clockInAt' }
-    await this.repo.close(record('ok'), device.tenantId, p.id, at)
+    await this.repo.close(record('ok'), device.tenantId, a.id, at)
     return { status: 'ok' }
+  }
+
+  /** Untuk perangkat: sesi hari bisnis ini dan sesi yang masih terbuka, dari semua perangkat. */
+  async current(tenantId: string, now: Date) {
+    const rows = await this.repo.current(tenantId, businessDateOf(now, await this.businessDay(tenantId)))
+    return rows.map((r) => ({
+      id: r.id,
+      employeeId: r.employeeId,
+      employeeName: r.employeeName,
+      role: r.role,
+      businessDate: r.businessDate,
+      clockInAt: r.clockInAt.toISOString(),
+      clockOutAt: r.clockOutAt?.toISOString() ?? null,
+    }))
   }
 
   async list(tenantId: string, q: { from: string; to: string; employeeId?: string }) {

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
 import { attendances, devices, employees, syncEntries } from '../../../infrastructure/db/schema'
 import type { BusinessDayContext } from '../../../shared/domain/business-day'
@@ -21,6 +21,7 @@ export class DrizzleAttendanceRepository implements AttendanceRepository {
       .select()
       .from(attendances)
       .where(and(eq(attendances.tenantId, tenantId), eq(attendances.employeeId, employeeId), isNull(attendances.clockOutAt)))
+      .orderBy(desc(attendances.clockInAt))
       .limit(1)
     return r ? strip(r) : null
   }
@@ -43,19 +44,27 @@ export class DrizzleAttendanceRepository implements AttendanceRepository {
   }
 
   async list(tenantId: string, q: { from: string; to: string; employeeId?: string }, _ctx: BusinessDayContext) {
+    return this.rows(
+      and(
+        eq(attendances.tenantId, tenantId),
+        gte(attendances.businessDate, q.from),
+        lte(attendances.businessDate, q.to),
+        q.employeeId ? eq(attendances.employeeId, q.employeeId) : undefined,
+      ),
+    )
+  }
+
+  async current(tenantId: string, sinceDate: string) {
+    return this.rows(and(eq(attendances.tenantId, tenantId), or(isNull(attendances.clockOutAt), gte(attendances.businessDate, sinceDate))))
+  }
+
+  private async rows(where: SQL | undefined) {
     const rows = await this.db
       .select({ a: attendances, employeeName: employees.name, role: employees.role, deviceCode: devices.code })
       .from(attendances)
       .innerJoin(employees, eq(employees.id, attendances.employeeId))
       .innerJoin(devices, eq(devices.id, attendances.deviceId))
-      .where(
-        and(
-          eq(attendances.tenantId, tenantId),
-          gte(attendances.businessDate, q.from),
-          lte(attendances.businessDate, q.to),
-          q.employeeId ? eq(attendances.employeeId, q.employeeId) : undefined,
-        ),
-      )
+      .where(where)
       .orderBy(asc(attendances.businessDate), asc(attendances.clockInAt))
     return rows.map((r) => ({ ...strip(r.a), employeeName: r.employeeName, role: r.role, deviceCode: r.deviceCode }))
   }

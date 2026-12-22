@@ -111,6 +111,6 @@ export const taxesRoutes = (auth: ReturnType<typeof authPlugin>, svc: TaxesServi
       response: { 200: Envelope(TaxReport), ...Errors(400, 401, 422) },
       detail: {
         summary: 'Laporan pajak per jenis',
-        description: 'Dijumlah dari rincian pajak setiap order (`taxBreakdown` saat `order.paid`). Order yang dibatalkan tidak dihitung. Order lama tanpa rincian tidak muncul.',
+        description: 'Dijumlah dari rincian pajak setiap order (`taxBreakdown` saat `order.paid`). Order yang dibatalkan tidak dihitung. Order lama tanpa rincian dijumlahkan di baris `... (tanpa rincian)` dengan `pct` 0.',
       },
     })

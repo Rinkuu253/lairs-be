@@ -14,7 +14,10 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
 
   async list(tenantId: string, q: OrderListQuery, ctx: BusinessDayContext) {
     const range = businessRange(q.from, q.to, ctx)
-    const where = and(eq(orders.tenantId, tenantId), gte(orders.paidAt, range.start), lt(orders.paidAt, range.end))
+    const where = and(eq(orders.tenantId, tenantId), gte(orders.paidAt, range.start), lt(orders.paidAt, range.end),
+      q.employeeId ? eq(orders.employeeId, q.employeeId) : undefined,
+      q.excludeVoided ? sql`${statusExpr} <> 'voided'` : undefined,
+    )
     const [rows, [count]] = await Promise.all([
       this.db
         .select({
@@ -26,6 +29,7 @@ export class DrizzleOrderQueryRepository implements OrderQueryRepository {
           table: orders.tableName,
           memberName: orders.memberName,
           total: orders.total,
+          paymentMethod: sql<string | null>`(select p.method from ${payments} p where p.order_id = "orders"."id" order by p.id limit 1)`,
           status: statusExpr,
           flags: orders.flags,
           paidAt: orders.paidAt,

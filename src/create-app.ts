@@ -19,6 +19,7 @@ import { syncRoutes } from './modules/sync/presentation/sync.routes'
 import { attendanceRoutes } from './modules/attendance/presentation/attendance.routes'
 import { cashRoutes } from './modules/cash/presentation/cash.routes'
 import { savedOrdersRoutes } from './modules/saved-orders/presentation/saved-orders.routes'
+import { reportsRoutes } from './modules/reports/presentation/reports.routes'
 import { taxesRoutes } from './modules/taxes/presentation/taxes.routes'
 import { invitationAdminRoutes, invitationPublicRoutes } from './modules/invitations/presentation/invitations.routes'
 import { onboardingRoutes } from './modules/onboarding/presentation/onboarding.routes'
@@ -47,6 +48,7 @@ export const buildApp = (c: Container) => {
     .use(ordersRoutes(auth, c.orders))
     .use(dashboardRoutes(auth, c.dashboard))
     .use(taxesRoutes(auth, c.taxes))
+    .use(reportsRoutes(auth, c.reports))
     .use(attendanceRoutes(auth, c.attendance))
     .use(cashRoutes(auth, c.cash))
     .use(savedOrdersRoutes(auth, c.savedOrders))
@@ -87,6 +89,7 @@ export const buildApp = (c: Container) => {
             { name: 'Sesi karyawan', description: 'Sesi user/karyawan (PIN) per perangkat. Satu karyawan hanya aktif di satu perangkat.' },
             { name: 'Sinkronisasi', description: 'Jalur perangkat kasir: tarik master data, kirim antrean outbox.' },
             { name: 'Dashboard', description: 'Ringkasan penjualan.' },
+            { name: 'Laporan', description: 'Penjualan per produk, kategori, dan karyawan dari semua perangkat.' },
             { name: 'Transaksi', description: 'Daftar dan detail order, batal, refund.' },
             { name: 'Rekap kas', description: 'Shift, modal awal, kas masuk/keluar, tutup kas.' },
             { name: 'Absensi', description: 'Absen masuk dan pulang karyawan.' },

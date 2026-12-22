@@ -12,5 +12,5 @@ export const dashboardRoutes = (auth: ReturnType<typeof authPlugin>, svc: Dashbo
       owner: true,
       query: t.Object({ from: DateOnly, to: DateOnly }),
       response: { ...Errors(400, 401, 422) },
-      detail: { summary: 'Ringkasan penjualan', description: 'Untuk halaman Ringkasan. Omzet = total order lunas yang tidak dibatalkan dikurangi refund, termasuk service tetapi tidak termasuk pajak. Hari bisnis zona outlet, berakhir 04.00. Rentang maksimal 90 hari.' },
+      detail: { summary: 'Ringkasan penjualan', description: 'Untuk halaman Ringkasan. Omzet = total order lunas yang tidak dibatalkan dikurangi refund, termasuk service tetapi tidak termasuk pajak. Hari bisnis zona outlet, berakhir 04.00. Rentang maksimal 366 hari.' },
     })

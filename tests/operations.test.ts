@@ -226,6 +226,56 @@ describe('shift, modal awal, kas', () => {
   })
 })
 
+describe('laporan semua perangkat', () => {
+  const get = (path: string) => h.call('GET', `/api/v1${path}from=2026-12-17&to=2026-12-17`, { token: s.token })
+
+  test('per produk, per karyawan, dan daftar order per karyawan', async () => {
+    // Order lama tanpa rincian pajak, dari perangkat kedua, satu item menu dan satu item custom.
+    const dev2 = await h.call('POST', '/api/v1/devices', { token: s.token, body: { name: 'Tablet 2', code: 'KSR2' } })
+    const o = taxedOrder({ number: 'KSR2-20261217-0001', price: 10000, service: 1500, tax: 3000 })
+    const mixed = {
+      ...o,
+      order: { ...o.order, deviceId: dev2.json.data.device.id, shiftId: null, subtotal: 30000, total: 34500 },
+      items: [...o.items, { ...o.items[0]!, id: uuid(), menuItemId: null, isCustom: true, name: 'Titipan', unitPrice: 20000, lineTotal: 20000 }],
+      payments: [{ ...o.payments[0]!, method: 'qris', amount: 34500, received: null, change: null }],
+      taxBreakdown: undefined,
+    }
+    const res = await h.call('POST', '/api/v1/sync/push', {
+      device: dev2.json.data.deviceToken,
+      body: { entries: [{ id: uuid(), type: 'order.paid', entityId: mixed.order.id, createdAt: '2026-12-17T03:00:00Z', payload: mixed }] },
+    })
+    expect(res.json.data.results[0].status).toBe('ok')
+
+    const p = await get('/reports/products?')
+    expect(p.status).toBe(200)
+    expect(p.json.data.rows).toEqual([
+      { menuItemId: s.menu.id, isManual: false, name: 'Kopi Susu', categoryId: s.menu.categoryId, categoryName: 'Kopi', sold: 3, gross: 40000, service: 2000, tax: 4000, sales: 46000 },
+      { menuItemId: null, isManual: true, name: 'Transaksi Manual', categoryId: null, categoryName: null, sold: 1, gross: 20000, service: 1000, tax: 2000, sales: 23000 },
+    ])
+
+    const e = await get('/reports/employees?')
+    expect(e.json.data.rows).toEqual([{ employeeId: s.kasirId, trxCount: 3, totalSales: 69000 }])
+
+    const list = await get(`/orders?employeeId=${s.kasirId}&excludeVoided=true&`)
+    expect(list.json.data.total).toBe(3)
+    expect(list.json.data.items.map((x: any) => x.paymentMethod).sort()).toEqual(['cash', 'cash', 'qris'])
+
+    const tax = await get('/reports/taxes?')
+    expect(tax.json.data.totalTax).toBe(6000)
+    expect(tax.json.data.rows.find((r: any) => r.name === 'Service (tanpa rincian)')).toMatchObject({ amount: 1500, orderCount: 1 })
+
+    const d = await get('/dashboard/summary?')
+    expect(d.json.data).toMatchObject({ itemsSold: 4, trxCount: 3, hourly: [{ hour: 10, count: 3 }] })
+
+    // Order batal hilang dari semua laporan.
+    await h.call('POST', `/api/v1/orders/${mixed.order.id}/void`, { token: s.token, body: { reason: 'salah input' } })
+    expect((await get('/reports/employees?')).json.data.rows[0].trxCount).toBe(2)
+    expect((await get('/reports/products?')).json.data.rows).toHaveLength(1)
+    expect((await get('/orders?excludeVoided=true&')).json.data.total).toBe(2)
+    expect((await get('/orders?')).json.data.total).toBe(3)
+  })
+})
+
 describe('absensi', () => {
   test('absen masuk, pulang, dan laporan', async () => {
     const att = uuid()
@@ -236,13 +286,36 @@ describe('absensi', () => {
       { type: 'attendance.clock_out', payload: { id: att, employeeId: s.kasirId, clockOutAt: '2026-12-17T09:48:00Z' } },
       { type: 'attendance.clock_out', payload: { id: att, employeeId: s.kasirId, clockOutAt: '2026-12-17T09:48:00Z' } },
     ])
-    expect(res.map((r) => r.status)).toEqual(['ok', 'rejected', 'rejected', 'ok', 'duplicate'])
+    expect(res.map((r) => r.status)).toEqual(['ok', 'duplicate', 'rejected', 'ok', 'duplicate'])
 
     // 01.00 UTC = 08.00 WIB, hari bisnis 17 Desember
     const r = await h.call('GET', '/api/v1/attendances?from=2026-12-17&to=2026-12-17', { token: s.token })
     expect(r.json.data.items).toHaveLength(1)
     expect(r.json.data.items[0]).toMatchObject({ employeeName: 'Rina', businessDate: '2026-12-17', durationSec: 8 * 3600 + 48 * 60, deviceCode: 'KSR1' })
     expect(r.json.data.summary[0]).toMatchObject({ days: 1, sessions: 1, totalSec: 31680, open: 0 })
+  })
+
+  test('absen lintas perangkat dan lupa absen pulang', async () => {
+    const forgot = uuid()
+    const today = uuid()
+    const elsewhere = uuid()
+    const now = Date.now()
+    const at = (ms: number) => new Date(now + ms).toISOString()
+    const res = await push([
+      // kemarin lupa pulang: tidak menghalangi absen hari ini
+      { type: 'attendance.clock_in', payload: { id: forgot, employeeId: s.kasirId, clockInAt: at(-3 * 86_400_000) } },
+      { type: 'attendance.clock_in', payload: { id: today, employeeId: s.kasirId, clockInAt: at(-2000) } },
+      // perangkat lain belum tahu sudah absen: dianggap sama, pulangnya menutup sesi yang terbuka
+      { type: 'attendance.clock_in', payload: { id: elsewhere, employeeId: s.kasirId, clockInAt: at(-1500) } },
+    ])
+    expect(res.map((r) => r.status)).toEqual(['ok', 'ok', 'duplicate'])
+    const pull = await h.call('GET', '/api/v1/sync/pull', { device: s.deviceToken })
+    expect(pull.json.data.attendances.map((a: any) => a.id).sort()).toEqual([forgot, today].sort())
+
+    const out = await push([{ type: 'attendance.clock_out', payload: { id: elsewhere, employeeId: s.kasirId, clockOutAt: at(0) } }])
+    expect(out[0]!.status).toBe('ok')
+    const after = await h.call('GET', '/api/v1/sync/pull', { device: s.deviceToken })
+    expect(after.json.data.attendances.find((a: any) => a.id === today).clockOutAt).not.toBeNull()
   })
 })
 

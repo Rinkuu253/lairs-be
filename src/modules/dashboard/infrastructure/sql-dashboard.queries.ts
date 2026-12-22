@@ -74,13 +74,20 @@ export class SqlDashboardQueries implements DashboardQueries {
       limit ${limit}`)
   }
 
+  async itemsSold(r: DashboardRange) {
+    const [row] = await this.rows<{ n: number }>(sql`
+      with v as (${this.validOrders(r)})
+      select coalesce(sum(i.qty), 0)::int as n from order_items i join v on v.id = i.order_id`)
+    return row?.n ?? 0
+  }
+
   async hourly(r: DashboardRange) {
     const tz = r.ctx.timezone
-    return this.rows<{ dow: number; hour: number; count: number }>(sql`
+    return this.rows<{ dow: number; hour: number; count: number; omzet: number }>(sql`
       with v as (${this.validOrders(r)})
       select extract(dow from ${businessDate(sql`v.paid_at`, r.ctx)})::int as dow,
         extract(hour from v.paid_at at time zone ${tz})::int as hour,
-        count(*)::int as count
+        count(*)::int as count, sum(v.net)::int as omzet
       from v group by 1, 2 order by 1, 2`)
   }
 

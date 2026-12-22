@@ -15,7 +15,9 @@ export interface DashboardQueries {
   totals(r: DashboardRange): Promise<{ omzet: number; subtotal: number; trxCount: number; discountTotal: number; flaggedCount: number }>
   daily(r: DashboardRange): Promise<{ date: string; omzet: number }[]>
   topItems(r: DashboardRange, limit: number): Promise<{ name: string; qty: number; omzet: number; isCustom: boolean }[]>
-  hourly(r: DashboardRange): Promise<{ dow: number; hour: number; count: number }[]>
+  /** Jumlah porsi terjual. */
+  itemsSold(r: DashboardRange): Promise<number>
+  hourly(r: DashboardRange): Promise<{ dow: number; hour: number; count: number; omzet: number }[]>
   payments(r: DashboardRange): Promise<{ method: string; amount: number; count: number }[]>
   /** Omzet per kanal ojol (hanya pesanan dengan channel). */
   channels(r: DashboardRange): Promise<{ channel: string; amount: number; count: number }[]>

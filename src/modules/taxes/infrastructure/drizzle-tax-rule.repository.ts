@@ -105,6 +105,24 @@ export class DrizzleTaxRuleRepository implements TaxRuleRepository {
       )
       .groupBy(orderTaxes.name, orderTaxes.pct, orderTaxes.included, orderTaxes.isService)
       .orderBy(asc(orderTaxes.isService), asc(orderTaxes.name))
-    return rows.map((r) => ({ ...r, pct: Number(r.pct) }))
+    // Order dari versi aplikasi lama tidak membawa rincian: tampilkan jumlahnya di baris tersendiri.
+    const [old] = (await this.db.execute(sql`
+      select count(*) filter (where o.service_charge > 0)::int as service_count, coalesce(sum(o.service_charge), 0)::int as service,
+        count(*) filter (where o.tax > 0 and not o.tax_included)::int as tax_count,
+        coalesce(sum(o.tax) filter (where not o.tax_included), 0)::int as tax,
+        count(*) filter (where o.tax > 0 and o.tax_included)::int as incl_count,
+        coalesce(sum(o.tax) filter (where o.tax_included), 0)::int as incl
+      from orders o
+      where o.tenant_id = ${tenantId} and o.paid_at >= ${start} and o.paid_at < ${end}
+        and not exists (select 1 from order_taxes x where x.order_id = o.id)
+        and not exists (select 1 from order_events e where e.order_id = o.id and e.type = 'void')`)) as unknown as Record<string, number>[]
+    const legacy = (name: string, amount: number, orderCount: number, included: boolean, isService: boolean) =>
+      amount > 0 ? [{ name, pct: 0, included, isService, orderCount, amount }] : []
+    return [
+      ...rows.map((r) => ({ ...r, pct: Number(r.pct) })),
+      ...legacy('Pajak (tanpa rincian)', old!.tax!, old!.tax_count!, false, false),
+      ...legacy('Pajak termasuk harga (tanpa rincian)', old!.incl!, old!.incl_count!, true, false),
+      ...legacy('Service (tanpa rincian)', old!.service!, old!.service_count!, false, true),
+    ]
   }
 }

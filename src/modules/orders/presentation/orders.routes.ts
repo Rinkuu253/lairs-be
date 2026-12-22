@@ -10,13 +10,15 @@ export const ordersRoutes = (auth: ReturnType<typeof authPlugin>, svc: OrdersSer
   new Elysia({ prefix: '/orders', tags: ['Transaksi'] })
     .use(auth)
     .get('/', async ({ owner, query }) =>
-      ok(await svc.list(owner.tenantId, { from: query.from, to: query.to, page: query.page ?? 1, limit: query.limit ?? 50 })), {
+      ok(await svc.list(owner.tenantId, { from: query.from, to: query.to, page: query.page ?? 1, limit: query.limit ?? 50, employeeId: query.employeeId, excludeVoided: query.excludeVoided })), {
       owner: true,
       query: t.Object({
         from: DateOnly,
         to: DateOnly,
         page: t.Optional(t.Numeric({ minimum: 1 })),
         limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        employeeId: t.Optional(t.String({ format: 'uuid' })),
+        excludeVoided: t.Optional(t.BooleanString({ description: 'true = tanpa order batal' })),
       }),
       response: { ...Errors(400, 401, 422) },
       detail: { summary: 'Daftar transaksi', description: 'Per hari bisnis, terbaru dulu, dengan status paid/voided/refunded dan `flags` (mis. `saved_order_paid_twice` = pesanan tersimpan yang sama sudah dibayar lewat order lain, kemungkinan dobel).' },

@@ -90,11 +90,12 @@ export class SyncService {
       this.master.members.changedSince(device.tenantId, since),
       this.master.memberService.settings(device.tenantId),
     ])
-    const [taxRules, savedOrders, voidedOrders, addonGroups] = await Promise.all([
+    const [taxRules, savedOrders, voidedOrders, addonGroups, attendances] = await Promise.all([
       this.ops.taxes.list(device.tenantId),
       this.ops.savedOrders.changedSince(device.tenantId, since),
       this.repo.voidedSince(device.tenantId, since),
       this.master.addonGroups.changedSince(device.tenantId, since),
+      this.ops.attendance.current(device.tenantId, now),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -118,6 +119,8 @@ export class SyncService {
       savedOrders,
       /** Order yang dibatalkan sejak `since` (dari dashboard atau perangkat lain): tandai batal di salinan lokal. */
       voidedOrders,
+      /** Selalu lengkap: absensi hari bisnis ini + yang belum absen pulang, dari semua perangkat. */
+      attendances,
     }
   }
 

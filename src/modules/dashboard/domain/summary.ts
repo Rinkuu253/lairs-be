@@ -8,6 +8,10 @@ export interface DashboardSummary {
   daily: { date: string; omzet: number }[]
   topItems: { name: string; qty: number; omzet: number; isCustom: boolean }[]
   heatmap: { dow: number; hour: number; count: number }[]
+  /** Porsi terjual (jumlah qty). */
+  itemsSold: number
+  /** Omzet dan transaksi per jam lokal outlet, seluruh rentang. */
+  hourly: { hour: number; omzet: number; count: number }[]
   payments: { method: string; amount: number; count: number }[]
   channels: { channel: string; amount: number; count: number }[]
   orderTypes: { orderType: string; amount: number; count: number }[]
