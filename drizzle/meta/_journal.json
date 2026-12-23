@@ -85,6 +85,13 @@
       "when": 1797996243997,
       "tag": "0011_member_points_redeem",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797996617950,
+      "tag": "0012_open_bills",
+      "breakpoints": true
     }
   ]
 }

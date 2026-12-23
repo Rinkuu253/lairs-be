@@ -250,7 +250,7 @@ Semua endpoint di bawah memakai token pemilik. Teks error dalam Bahasa Indonesia
 
 ```json
 { "qrisOn": true, "qrisLabel": "Kopi Mat", "edcOn": true, "edcBanks": ["BCA", "Mandiri"],
-  "ojolOn": true, "channels": { "gofood": true, "grabfood": false, "shopeefood": true } }
+  "ojolOn": true, "channels": { "gofood": true, "grabfood": false, "shopeefood": true }, "openBillOn": false }
 ```
 
 - Tunai selalu aktif. Belum pernah disimpan = nilai bawaan: semua metode dan kanal aktif, `qrisLabel` kosong, `edcBanks` kosong.
@@ -687,3 +687,23 @@ Tanpa migrasi.
 - `/sync/pull` tambah `rejectedEntries: [{ id, reason }]`: entri `order.*` dari perangkat ini yang ditolak dan belum tersimpan. Perangkat yang mencatatnya sebagai terkirim mengembalikannya ke antrean.
 - `/sync/pull` tambah `receiptSequences: [{ date: "YYYY-MM-DD", seq }]`: urutan struk tertinggi per tanggal untuk kode perangkat ini, 3 hari terakhir. Perangkat menaikkan penghitung lokalnya bila lebih kecil.
 - Nomor yang tetap bentrok tidak menolak transaksi: lihat `receipt_number_conflict` di "Cek server pada `order.paid`".
+
+## Open bill (2026-12-23)
+
+Permintaan Mat 2026-12-23: bayar di akhir sebagai opsi, menggantikan keputusan v1 "hanya bayar di depan". Bawaannya mati. Migrasi `0012_open_bills` (tabel `bills`, kolom `orders.bill_id`).
+
+- Sakelar: `PaymentSettings.openBillOn` (`GET/PUT /settings/payment`, ikut `/sync/pull`). Boleh tidak dikirim di `PUT` (klien lama): nilai tersimpan dipertahankan.
+- Mematikan sakelar tidak menghapus bill. Kasir tetap bisa membuka, menambah, membayar, atau membatalkan bill lama, hanya tidak bisa membuka yang baru. Server tetap menerima `bill.saved` dari perangkat yang offline saat pengaturan berubah.
+- Pesanan ojol tidak bisa jadi open bill; tetap memakai pesanan tersimpan biasa.
+
+| Entri `/sync/push` | Payload | Catatan |
+|---|---|---|
+| `bill.saved` | `{ id, customerName, openedAt, savedAt, orderType: "dine_in"\|"take_away", table, lines[], removedLineIds[], orderDiscount?, member?, employeeId? }` | Buka bill atau simpan perubahan. `lines` hanya baris baru/berubah, `removedLineIds` baris yang dihapus kasir |
+| `bill.cancelled` | `{ id, cancelledAt, lineIds[], reason, employeeId? }` | Tutup tanpa bayar. `lineIds` = baris yang terlihat kasir |
+| `order.paid` | tambahan `order.billId` dan `billLineIds[]` (sejajar `items`) | Bill ditutup dalam transaksi yang sama. `items[].id` harus id baru, bukan id baris bill |
+
+- `/sync/pull` membawa `bills: Bill[]`: tanpa `since` hanya yang `open`, dengan `since` yang berubah (status `paid`/`cancelled` = hapus dari perangkat). `lines` hanya yang belum dibayar.
+- Aturan gabung per baris: baris yang sudah dibayar, dihapus, atau dibatalkan tidak hidup lagi oleh perubahan yang terlambat datang. Baris baru yang datang setelah bill dibayar membuat bill terbuka lagi berisi sisa itu saja, tanpa `orderDiscount`.
+- Tambahan jumlah pada baris lama dikirim frontend sebagai baris baru, supaya tambahan dari dua perangkat sama-sama terhitung. Baris berdiskon dikirim utuh.
+- Bila baris yang sama sudah dibayar lewat order lain, order tetap diterima dengan status `conflict` dan flag `bill_paid_twice`.
+- `GET /bills?status?` (token pemilik): maksimal 500 terbaru.
