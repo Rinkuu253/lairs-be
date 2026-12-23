@@ -20,6 +20,7 @@ import { toPublicTable } from '../../tables/domain/table'
 import type { AttendanceService, ClockInPayload, ClockOutPayload } from '../../attendance/application/attendance.service'
 import type { CashRecordedPayload, CashRemovedPayload, CashService, OpeningCashChangedPayload } from '../../cash/application/cash.service'
 import type { SavedOrderClosedPayload, SavedOrderSavedPayload, SavedOrdersService } from '../../saved-orders/application/saved-orders.service'
+import type { BillCancelledPayload, BillSavedPayload, BillsService } from '../../bills/application/bills.service'
 import type { TaxesService } from '../../taxes/application/taxes.service'
 import { detectOrderFlags, validatePaidOrder, type PaidOrder } from '../domain/order'
 import { applyOrderEvent, type OrderEventPayload } from './order-events'
@@ -76,6 +77,7 @@ export class SyncService {
       attendance: AttendanceService
       cash: CashService
       savedOrders: SavedOrdersService
+      bills: BillsService
     },
   ) {}
 
@@ -95,7 +97,7 @@ export class SyncService {
       this.master.members.changedSince(device.tenantId, since),
       this.master.memberService.settings(device.tenantId),
     ])
-    const [taxRules, savedOrders, voidedOrders, addonGroups, attendances, receiptSequences, rejectedEntries] = await Promise.all([
+    const [taxRules, savedOrders, voidedOrders, addonGroups, attendances, receiptSequences, rejectedEntries, bills] = await Promise.all([
       this.ops.taxes.list(device.tenantId),
       this.ops.savedOrders.changedSince(device.tenantId, since),
       this.repo.voidedSince(device.tenantId, since),
@@ -103,6 +105,7 @@ export class SyncService {
       this.ops.attendance.current(device.tenantId, now),
       this.repo.lastReceiptSequences(device.tenantId, device.code, new Date(now.getTime() - RECEIPT_SEQUENCE_WINDOW_MS)),
       this.repo.rejectedOrderEntries(device.tenantId, device.id),
+      this.ops.bills.changedSince(device.tenantId, since),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -124,6 +127,8 @@ export class SyncService {
       /** Selalu daftar lengkap (bukan perubahan saja): ganti seluruh aturan pajak di perangkat. */
       taxRules,
       savedOrders,
+      /** Open bill: tanpa `since` hanya yang belum dibayar, dengan `since` yang berubah. */
+      bills,
       /** Order yang dibatalkan sejak `since` (dari dashboard atau perangkat lain): tandai batal di salinan lokal. */
       voidedOrders,
       /** Selalu lengkap: absensi hari bisnis ini + yang belum absen pulang, dari semua perangkat. */
@@ -266,6 +271,10 @@ export class SyncService {
         return this.applyOp(device, e, (rec) => this.ops.savedOrders.save(device, e.payload as SavedOrderSavedPayload, rec))
       case 'saved_order.closed':
         return this.applyOp(device, e, (rec) => this.ops.savedOrders.close(device, e.payload as SavedOrderClosedPayload, rec))
+      case 'bill.saved':
+        return this.applyOp(device, e, (rec) => this.ops.bills.save(device, e.payload as BillSavedPayload, rec))
+      case 'bill.cancelled':
+        return this.applyOp(device, e, (rec) => this.ops.bills.cancel(device, e.payload as BillCancelledPayload, rec))
       default:
         return this.reject(device, e, `Tipe entri tidak dikenal: ${String(e.type)}`)
     }
@@ -322,6 +331,7 @@ export class SyncService {
     if (p.order.savedOrderId && (await this.repo.otherOrderForSavedOrder(device.tenantId, p.order.savedOrderId, p.order.id)))
       flags.push('saved_order_paid_twice')
     if (numberTaken) flags.push('receipt_number_conflict')
+    if (p.order.billId && (await this.ops.bills.paidTwice(device.tenantId, p.order.billId, p.billLineIds ?? []))) flags.push('bill_paid_twice')
     const status: SyncResultStatus = flags.length > 0 ? 'conflict' : 'ok'
     await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), order, {
       tenantId: device.tenantId,

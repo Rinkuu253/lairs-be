@@ -56,6 +56,8 @@ export interface PaidOrderHeader {
   pointsDiscount?: number
   /** Opsional: pesanan tersimpan yang dibayar lewat order ini. */
   savedOrderId?: string | null
+  /** Opsional: open bill yang dibayar lewat order ini. */
+  billId?: string | null
   serviceCharge: number
   tax: number
   taxIncluded?: boolean
@@ -81,6 +83,8 @@ export interface PaidOrder {
   taxBreakdown?: PaidOrderTax[]
   items: PaidOrderItem[]
   payments: PaidOrderPayment[]
+  /** Baris open bill yang tercakup order ini (id baris bill, bukan id items). */
+  billLineIds?: string[]
 }
 
 /** Selisih jam perangkat ke depan yang masih ditoleransi. */

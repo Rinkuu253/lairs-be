@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, gte, inArray, ne, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
 import { members, orderEvents, orderItems, orders, orderTaxes, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
+import { markBillPaid } from '../../bills/infrastructure/drizzle-bill.repository'
 import type { SyncEntryRecord, SyncRepository } from '../application/ports'
 import { upsertSyncEntry, writeSyncEntry } from './write-sync-entry'
 
@@ -108,7 +109,7 @@ export class DrizzleSyncRepository implements SyncRepository {
 
   async insertPaidOrder(
     entry: SyncEntryRecord,
-    { order: o, items, payments: pays, taxBreakdown }: Parameters<SyncRepository['insertPaidOrder']>[1],
+    { order: o, items, payments: pays, taxBreakdown, billLineIds }: Parameters<SyncRepository['insertPaidOrder']>[1],
     meta: { tenantId: string; outletId: string; flags: string[] },
   ) {
     await this.db.transaction(async (tx) => {
@@ -134,6 +135,7 @@ export class DrizzleSyncRepository implements SyncRepository {
         pointsRedeemed: o.memberId ? (o.pointsRedeemed ?? 0) : 0,
         pointsDiscount: o.pointsDiscount ?? 0,
         savedOrderId: o.savedOrderId ?? null,
+        billId: o.billId ?? null,
         serviceCharge: o.serviceCharge,
         tax: o.tax,
         taxIncluded: o.taxIncluded ?? false,
@@ -183,6 +185,7 @@ export class DrizzleSyncRepository implements SyncRepository {
             sort: i,
           })),
         )
+      if (o.billId) await markBillPaid(tx, meta.tenantId, o.billId, billLineIds ?? [], new Date(o.paidAt))
       // Statistik member berubah: sentuh updated_at agar ikut /sync/pull berikutnya.
       if (o.memberId) await this.touchMember(tx, meta.tenantId, sql`${o.memberId}::uuid`)
     })

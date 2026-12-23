@@ -6,6 +6,7 @@ import {
   defaultPaymentSettings,
   normalizePaymentSettings,
   type PaymentSettings,
+  type PaymentSettingsInput,
 } from '../domain/payment-settings'
 import type { OutletProfileRepository, PaymentSettingsRepository, ReceiptSettingsRepository } from './ports'
 
@@ -28,8 +29,9 @@ export class SettingsService {
     return (await this.payments.get(tenantId)) ?? defaultPaymentSettings()
   }
 
-  async putPayment(tenantId: string, data: PaymentSettings) {
-    const clean = normalizePaymentSettings(data)
+  async putPayment(tenantId: string, data: PaymentSettingsInput) {
+    const openBillOn = data.openBillOn ?? (await this.getPayment(tenantId)).openBillOn
+    const clean = normalizePaymentSettings({ ...data, openBillOn })
     await this.payments.save(tenantId, clean, this.clock.now())
     return clean
   }

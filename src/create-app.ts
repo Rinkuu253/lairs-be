@@ -18,6 +18,7 @@ import { tablesRoutes } from './modules/tables/presentation/tables.routes'
 import { syncRoutes } from './modules/sync/presentation/sync.routes'
 import { attendanceRoutes } from './modules/attendance/presentation/attendance.routes'
 import { cashRoutes } from './modules/cash/presentation/cash.routes'
+import { billsRoutes } from './modules/bills/presentation/bills.routes'
 import { savedOrdersRoutes } from './modules/saved-orders/presentation/saved-orders.routes'
 import { reportsRoutes } from './modules/reports/presentation/reports.routes'
 import { taxesRoutes } from './modules/taxes/presentation/taxes.routes'
@@ -52,6 +53,7 @@ export const buildApp = (c: Container) => {
     .use(attendanceRoutes(auth, c.attendance))
     .use(cashRoutes(auth, c.cash))
     .use(savedOrdersRoutes(auth, c.savedOrders))
+    .use(billsRoutes(auth, c.bills))
 
   return new Elysia()
     .use(errorHandler)
@@ -94,6 +96,7 @@ export const buildApp = (c: Container) => {
             { name: 'Rekap kas', description: 'Shift, modal awal, kas masuk/keluar, tutup kas.' },
             { name: 'Absensi', description: 'Absen masuk dan pulang karyawan.' },
             { name: 'Pesanan tersimpan', description: 'Keranjang yang ditahan kasir. Bukan open bill: tetap bayar di depan.' },
+            { name: 'Open bill', description: 'Opsional (`openBillOn` di /settings/payment). Pesanan dibuka dulu, bisa ditambah dari perangkat mana pun, dibayar di akhir.' },
             { name: 'Menu', description: 'Kategori, menu, harga ojol, add-on khusus dan add-on bersama.' },
             { name: 'Diskon', description: 'Diskon item atau pesanan, persen atau nominal, bisa khusus member.' },
             { name: 'Pajak', description: 'Pajak dan service per produk, termasuk/di luar harga; laporan pajak.' },

@@ -42,6 +42,8 @@ import { AttendanceService } from './modules/attendance/application/attendance.s
 import { DrizzleAttendanceRepository } from './modules/attendance/infrastructure/drizzle-attendance.repository'
 import { CashService } from './modules/cash/application/cash.service'
 import { DrizzleCashRepository } from './modules/cash/infrastructure/drizzle-cash.repository'
+import { BillsService } from './modules/bills/application/bills.service'
+import { DrizzleBillRepository } from './modules/bills/infrastructure/drizzle-bill.repository'
 import { SavedOrdersService } from './modules/saved-orders/application/saved-orders.service'
 import { DrizzleSavedOrderRepository } from './modules/saved-orders/infrastructure/drizzle-saved-order.repository'
 import { OnboardingService } from './modules/onboarding/application/onboarding.service'
@@ -83,6 +85,7 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
   const taxes = new TaxesService(new DrizzleTaxRuleRepository(db), ids, clock, businessDay)
   const attendance = new AttendanceService(new DrizzleAttendanceRepository(db), employeeRepo, businessDay)
   const cash = new CashService(new DrizzleCashRepository(db), businessDay)
+  const bills = new BillsService(new DrizzleBillRepository(db), clock)
   const savedOrders = new SavedOrdersService(new DrizzleSavedOrderRepository(db), clock)
 
   const auth = new AuthService(
@@ -129,11 +132,12 @@ export const buildContainer = (config: AppConfig, db: Database, overrides: { clo
       profiles: profileRepo,
       members: memberRepo,
       memberService: members,
-    }, { taxes, attendance, cash, savedOrders }),
+    }, { taxes, attendance, cash, savedOrders, bills }),
     taxes,
     attendance,
     cash,
     savedOrders,
+    bills,
     orders: new OrdersService(new DrizzleOrderQueryRepository(db), authRepo, syncRepo, employeeRepo, ids, clock),
     reports: new ReportsService(new SqlReportQueries(db), businessDay),
     dashboard: new DashboardService(new SqlDashboardQueries(db), authRepo, clock),

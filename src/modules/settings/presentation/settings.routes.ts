@@ -39,7 +39,9 @@ export const PaymentSettings = t.Object({
   edcBanks: t.Array(t.String({ maxLength: 30 }), { maxItems: 10, description: 'Nama mesin/bank EDC, mis. BCA' }),
   ojolOn: t.Boolean(),
   channels: t.Object({ gofood: t.Boolean(), grabfood: t.Boolean(), shopeefood: t.Boolean() }),
+  openBillOn: t.Boolean({ description: 'Open bill (bayar di akhir) tersedia di kasir. Bawaannya mati' }),
 })
+const PaymentSettingsBody = t.Composite([t.Omit(PaymentSettings, ['openBillOn']), t.Object({ openBillOn: t.Optional(t.Boolean()) })])
 
 export const settingsRoutes = (auth: ReturnType<typeof authPlugin>, svc: SettingsService) =>
   new Elysia({ prefix: '/settings', tags: ['Pengaturan'] })
@@ -62,9 +64,9 @@ export const settingsRoutes = (auth: ReturnType<typeof authPlugin>, svc: Setting
     })
     .put('/payment', async ({ owner, body }) => ok(await svc.putPayment(owner.tenantId, body)), {
       owner: true,
-      body: PaymentSettings,
+      body: PaymentSettingsBody,
       response: { 200: Envelope(PaymentSettings), ...Errors(400, 401) },
-      detail: { summary: 'Simpan metode bayar', description: 'Bank EDC dirapikan: spasi dan nama kembar dibuang.' },
+      detail: { summary: 'Simpan metode bayar', description: 'Bank EDC dirapikan: spasi dan nama kembar dibuang. `openBillOn` yang tidak dikirim tidak mengubah nilai tersimpan; mematikannya tidak menghapus bill yang belum dibayar.' },
     })
     .get('/outlet', async ({ owner }) => ok(await svc.getOutlet(owner.tenantId)), {
       owner: true,

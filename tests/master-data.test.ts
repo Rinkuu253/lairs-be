@@ -69,6 +69,7 @@ describe('pengaturan pembayaran', () => {
       edcBanks: [],
       ojolOn: true,
       channels: { gofood: true, grabfood: true, shopeefood: true },
+      openBillOn: false,
     })
   })
 

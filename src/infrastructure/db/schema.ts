@@ -16,6 +16,7 @@ import {
 import type { MemberSettings, PointsPause } from '../../modules/members/domain/member'
 import type { OutletProfile } from '../../modules/settings/domain/outlet-profile'
 import type { PaymentSettings } from '../../modules/settings/domain/payment-settings'
+import type { BillLine } from '../../modules/bills/domain/bill'
 import type { ReceiptSettings } from '../../modules/settings/domain/receipt-settings'
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
@@ -412,6 +413,8 @@ export const orders = pgTable(
     pointsDiscount: integer('points_discount').notNull().default(0),
     /** Pesanan tersimpan yang dibayar lewat order ini; dipakai menandai pesanan tersimpan yang terbayar dua kali. */
     savedOrderId: uuid('saved_order_id'),
+    /** Open bill yang dibayar lewat order ini. */
+    billId: uuid('bill_id'),
     serviceCharge: integer('service_charge').notNull(),
     tax: integer('tax').notNull(),
     taxIncluded: boolean('tax_included').notNull().default(false),
@@ -678,4 +681,34 @@ export const savedOrders = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index('saved_orders_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
+)
+
+/** Open bill: dibuka dulu, bisa ditambah dari perangkat mana pun, dibayar di akhir. Opsional per kafe. */
+export const bills = pgTable(
+  'bills',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+    outletId: uuid('outlet_id').notNull().references(() => outlets.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    employeeId: uuid('employee_id'),
+    customerName: text('customer_name').notNull(),
+    orderType: text('order_type').notNull(),
+    tableName: text('table_name'),
+    /** Semua baris yang pernah ada beserta statusnya (open | paid | removed | cancelled). */
+    lines: jsonb('lines').$type<BillLine[]>().notNull(),
+    /** AppliedDiscount | null */
+    orderDiscount: jsonb('order_discount').$type<unknown>(),
+    /** BillMember | null */
+    member: jsonb('member').$type<unknown>(),
+    /** open | paid | cancelled */
+    status: text('status').notNull().default('open'),
+    openedAt: ts('opened_at').notNull(),
+    closedAt: ts('closed_at'),
+    cancelReason: text('cancel_reason'),
+    cancelledBy: uuid('cancelled_by'),
+    receivedAt: ts('received_at').notNull().defaultNow(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('bills_tenant_updated_idx').on(t.tenantId, t.updatedAt)],
 )

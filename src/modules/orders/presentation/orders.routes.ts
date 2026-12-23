@@ -21,7 +21,7 @@ export const ordersRoutes = (auth: ReturnType<typeof authPlugin>, svc: OrdersSer
         excludeVoided: t.Optional(t.BooleanString({ description: 'true = tanpa order batal' })),
       }),
       response: { ...Errors(400, 401, 422) },
-      detail: { summary: 'Daftar transaksi', description: 'Per hari bisnis, terbaru dulu, dengan status paid/voided/refunded dan `flags` (mis. `saved_order_paid_twice` = pesanan tersimpan yang sama sudah dibayar lewat order lain, kemungkinan dobel).' },
+      detail: { summary: 'Daftar transaksi', description: 'Per hari bisnis, terbaru dulu, dengan status paid/voided/refunded dan `flags` (mis. `saved_order_paid_twice` = pesanan tersimpan yang sama sudah dibayar lewat order lain, kemungkinan dobel; `bill_paid_twice` = item open bill yang sama dibayar dua kali).' },
     })
     .get('/:id', async ({ owner, params }) => ok(await svc.detail(owner.tenantId, params.id)), {
       owner: true,

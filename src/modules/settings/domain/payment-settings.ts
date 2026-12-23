@@ -15,7 +15,12 @@ export interface PaymentSettings {
   /** Pesanan ojol (tipe online + metode bayar "ojol"). */
   ojolOn: boolean
   channels: Record<OrderChannel, boolean>
+  /** Open bill (bayar di akhir). Bawaannya mati. Mematikan tidak menghapus bill yang belum dibayar. */
+  openBillOn: boolean
 }
+
+/** `openBillOn` boleh tidak dikirim klien lama: nilai yang tersimpan dipertahankan. */
+export type PaymentSettingsInput = Omit<PaymentSettings, 'openBillOn'> & { openBillOn?: boolean }
 
 export const defaultPaymentSettings = (): PaymentSettings => ({
   qrisOn: true,
@@ -24,6 +29,7 @@ export const defaultPaymentSettings = (): PaymentSettings => ({
   edcBanks: [],
   ojolOn: true,
   channels: { gofood: true, grabfood: true, shopeefood: true },
+  openBillOn: false,
 })
 
 /** Bank EDC dirapikan: spasi dibuang, kosong dibuang, duplikat (tanpa beda huruf besar) dibuang. */

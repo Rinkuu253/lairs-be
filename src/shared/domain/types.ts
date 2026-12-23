@@ -27,6 +27,8 @@ export type SyncEntryType =
   | 'cash.removed'
   | 'saved_order.saved'
   | 'saved_order.closed'
+  | 'bill.saved'
+  | 'bill.cancelled'
 
 export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
   'order.paid',
@@ -42,6 +44,8 @@ export const SYNC_ENTRY_TYPES: SyncEntryType[] = [
   'cash.removed',
   'saved_order.saved',
   'saved_order.closed',
+  'bill.saved',
+  'bill.cancelled',
 ]
 
 export type SyncResultStatus = 'ok' | 'duplicate' | 'conflict' | 'rejected'

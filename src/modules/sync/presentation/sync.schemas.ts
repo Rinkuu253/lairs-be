@@ -27,6 +27,7 @@ export const PaidOrderPayload = t.Object({
     pointsRedeemed: t.Optional(t.Integer({ minimum: 0, description: 'Poin yang ditukar di order ini' })),
     pointsDiscount: t.Optional(t.Integer({ minimum: 0, description: 'Potongan rupiah dari poin yang ditukar; mengurangi subtotal' })),
     savedOrderId: t.Optional(Nullable(Uuid)),
+    billId: t.Optional(Nullable(Uuid)),
     serviceCharge: NonNeg,
     tax: NonNeg,
     taxIncluded: t.Optional(t.Boolean()),
@@ -87,6 +88,7 @@ export const PaidOrderPayload = t.Object({
       { maxItems: 20, description: 'Rincian pajak/service yang diterapkan (TaxLineBreakdown). Disimpan ke order_taxes.' },
     ),
   ),
+  billLineIds: t.Optional(t.Array(Uuid, { maxItems: 500, description: 'Baris open bill (order.billId) yang tercakup pembayaran ini' })),
 })
 
 export const OrderEventPayload = t.Object({
@@ -179,6 +181,31 @@ export const SavedOrderClosedPayload = t.Object({
   reason: t.Union([t.Literal('loaded'), t.Literal('deleted')]),
 })
 
+export const BillSavedPayload = t.Object({
+  id: Uuid,
+  customerName: t.String({ minLength: 1, maxLength: 60 }),
+  openedAt: IsoTime,
+  savedAt: IsoTime,
+  orderType: t.Union([t.Literal('dine_in'), t.Literal('take_away')]),
+  table: Nullable(t.String({ maxLength: 30 })),
+  lines: t.Array(t.Object({ id: Uuid, qty: t.Integer({ minimum: 1 }) }, { additionalProperties: true }), {
+    maxItems: 200,
+    description: 'Hanya baris yang baru atau berubah sejak bill terakhir dibuka di perangkat',
+  }),
+  removedLineIds: t.Array(Uuid, { maxItems: 200 }),
+  orderDiscount: t.Optional(t.Unknown()),
+  member: t.Optional(Nullable(t.Object({ id: Uuid, name: t.String({ maxLength: 60 }), phone: t.String({ maxLength: 20 }) }))),
+  employeeId: t.Optional(Nullable(Uuid)),
+})
+
+export const BillCancelledPayload = t.Object({
+  id: Uuid,
+  cancelledAt: IsoTime,
+  lineIds: t.Array(Uuid, { maxItems: 500, description: 'Baris yang terlihat kasir saat membatalkan' }),
+  reason: t.String({ minLength: 1, maxLength: 200 }),
+  employeeId: t.Optional(Nullable(Uuid)),
+})
+
 export const EntryType = t.Union([
   t.Literal('order.paid'),
   t.Literal('order.voided'),
@@ -193,6 +220,8 @@ export const EntryType = t.Union([
   t.Literal('cash.removed'),
   t.Literal('saved_order.saved'),
   t.Literal('saved_order.closed'),
+  t.Literal('bill.saved'),
+  t.Literal('bill.cancelled'),
 ])
 
 /**
@@ -209,7 +238,7 @@ export const PushBody = t.Object({
       createdAt: IsoTime,
       payload: t.Unknown({
         description:
-          'Isi sesuai type: order.paid → OrderPaidPayload, order.voided/order.refunded → OrderEventPayload, shift.opened → ShiftOpenedPayload, shift.closed → ShiftClosedPayload, shift.opening_cash_changed → ShiftOpeningCashChangedPayload, cash.recorded → CashRecordedPayload, cash.removed → CashRemovedPayload, attendance.clock_in → AttendanceClockInPayload, attendance.clock_out → AttendanceClockOutPayload, saved_order.saved → SavedOrderSavedPayload, saved_order.closed → SavedOrderClosedPayload, member.created → MemberCreatedPayload. entityId harus sama dengan id entitas di payload.',
+          'Isi sesuai type: order.paid → OrderPaidPayload, order.voided/order.refunded → OrderEventPayload, shift.opened → ShiftOpenedPayload, shift.closed → ShiftClosedPayload, shift.opening_cash_changed → ShiftOpeningCashChangedPayload, cash.recorded → CashRecordedPayload, cash.removed → CashRemovedPayload, attendance.clock_in → AttendanceClockInPayload, attendance.clock_out → AttendanceClockOutPayload, saved_order.saved → SavedOrderSavedPayload, saved_order.closed → SavedOrderClosedPayload, bill.saved → BillSavedPayload, bill.cancelled → BillCancelledPayload, member.created → MemberCreatedPayload. entityId harus sama dengan id entitas di payload.',
         examples: [{ id: '0193f0a0-0000-7000-8000-000000000001', employeeId: '0193f0a0-0000-7000-8000-0000000000e1', clockInAt: '2026-12-17T01:00:00.000Z' }],
       }),
     }),
@@ -230,6 +259,8 @@ export const syncPayloadSchemas = {
   AttendanceClockOutPayload,
   SavedOrderSavedPayload,
   SavedOrderClosedPayload,
+  BillSavedPayload,
+  BillCancelledPayload,
   MemberCreatedPayload,
 }
 
@@ -247,6 +278,8 @@ const payloadCheckers = {
   'cash.removed': TypeCompiler.Compile(CashRemovedPayload),
   'saved_order.saved': TypeCompiler.Compile(SavedOrderSavedPayload),
   'saved_order.closed': TypeCompiler.Compile(SavedOrderClosedPayload),
+  'bill.saved': TypeCompiler.Compile(BillSavedPayload),
+  'bill.cancelled': TypeCompiler.Compile(BillCancelledPayload),
 }
 
 export const payloadErrors = (type: Static<typeof EntryType>, payload: unknown): string | null => {
