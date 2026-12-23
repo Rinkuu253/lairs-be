@@ -38,6 +38,8 @@ export interface PushResult {
   status: SyncResultStatus
   reason?: string
   flags?: string[]
+  /** Hanya bila nomor struk diganti server karena sudah dipakai order lain. */
+  number?: string
 }
 
 const isUniqueViolation = (err: unknown) =>
@@ -46,6 +48,9 @@ const isUniqueViolation = (err: unknown) =>
 
 /** Cursor pull dimundurkan sedikit agar tulisan yang bersamaan tidak terlewat. */
 const CURSOR_OVERLAP_MS = 5_000
+
+/** Urutan struk yang dikirim saat pull: cukup hari ini dan beberapa hari ke belakang. */
+const RECEIPT_SEQUENCE_WINDOW_MS = 3 * 24 * 3600_000
 
 export class SyncService {
   constructor(
@@ -90,12 +95,14 @@ export class SyncService {
       this.master.members.changedSince(device.tenantId, since),
       this.master.memberService.settings(device.tenantId),
     ])
-    const [taxRules, savedOrders, voidedOrders, addonGroups, attendances] = await Promise.all([
+    const [taxRules, savedOrders, voidedOrders, addonGroups, attendances, receiptSequences, rejectedEntries] = await Promise.all([
       this.ops.taxes.list(device.tenantId),
       this.ops.savedOrders.changedSince(device.tenantId, since),
       this.repo.voidedSince(device.tenantId, since),
       this.master.addonGroups.changedSince(device.tenantId, since),
       this.ops.attendance.current(device.tenantId, now),
+      this.repo.lastReceiptSequences(device.tenantId, device.code, new Date(now.getTime() - RECEIPT_SEQUENCE_WINDOW_MS)),
+      this.repo.rejectedOrderEntries(device.tenantId, device.id),
     ])
     return {
       cursor: new Date(now.getTime() - CURSOR_OVERLAP_MS).toISOString(),
@@ -121,6 +128,10 @@ export class SyncService {
       voidedOrders,
       /** Selalu lengkap: absensi hari bisnis ini + yang belum absen pulang, dari semua perangkat. */
       attendances,
+      /** Perangkat yang didaftarkan ulang dengan kode sama melanjutkan nomor struk dari sini. */
+      receiptSequences,
+      /** Transaksi yang ditolak dan belum tersimpan: perangkat yang mengira sudah terkirim mengirim ulang. */
+      rejectedEntries,
     }
   }
 
@@ -133,21 +144,41 @@ export class SyncService {
     const results: PushResult[] = []
     for (const entry of entries) {
       const prev = seen.get(entry.id)
-      if (prev) {
+      // Yang dulu ditolak diproses ulang. Menjawab `duplicate` membuat perangkat mengira datanya sudah tersimpan.
+      if (prev && prev.status !== 'rejected') {
         results.push({ id: entry.id, status: 'duplicate' })
         continue
       }
-      try {
-        const r = await this.apply(device, entry)
-        results.push(r)
-        seen.set(entry.id, this.record(device, entry, r.status, r.reason))
-      } catch (err) {
-        // Pengiriman bersamaan dari tab lain: entri/ID yang sama sudah masuk duluan.
-        if (isUniqueViolation(err)) results.push({ id: entry.id, status: 'duplicate' })
-        else throw err
-      }
+      const r = await this.applyOrResolve(device, entry)
+      results.push(r)
+      seen.set(entry.id, this.record(device, entry, r.status, r.reason))
     }
     return results
+  }
+
+  /**
+   * Unique violation belum tentu kiriman ganda: bisa juga nomor struk yang direbut order lain pada saat bersamaan.
+   * `duplicate` hanya dijawab bila entrinya memang sudah diterima; selain itu dicoba sekali lagi, lalu ditolak.
+   */
+  private async applyOrResolve(device: Device, entry: PushEntry): Promise<PushResult> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await this.apply(device, entry)
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err
+        const stored = (await this.repo.findEntries(device.tenantId, [entry.id])).get(entry.id)
+        if (stored && stored.status !== 'rejected') return { id: entry.id, status: 'duplicate' }
+      }
+    }
+    return this.reject(device, entry, 'ID data sudah dipakai data lain')
+  }
+
+  /** Nomor sudah dipakai order lain: tambahkan akhiran, mis. KSR1-20261129-0001-2. */
+  private async freeOrderNumber(tenantId: string, number: string): Promise<string> {
+    for (let n = 2; ; n++) {
+      const candidate = `${number}-${n}`
+      if (!(await this.repo.orderNumberTaken(tenantId, candidate))) return candidate
+    }
   }
 
   private record(device: Device, e: PushEntry, status: SyncResultStatus, reason?: string): SyncEntryRecord {
@@ -265,8 +296,9 @@ export class SyncService {
     }
     const errors = validatePaidOrder(p, { deviceId: device.id, deviceCode: device.code })
     if (errors.length > 0) return this.reject(device, e, errors.join('; '))
-    if (await this.repo.orderNumberTaken(device.tenantId, p.order.number))
-      return this.reject(device, e, `Nomor struk ${p.order.number} sudah dipakai order lain`)
+    // Uangnya sudah diterima, jadi nomor bentrok tidak menolak transaksi: nomornya diganti dan ditandai.
+    const numberTaken = await this.repo.orderNumberTaken(device.tenantId, p.order.number)
+    const number = numberTaken ? await this.freeOrderNumber(device.tenantId, p.order.number) : p.order.number
 
     const menuIds = [...new Set(p.items.flatMap((i) => (i.menuItemId ? [i.menuItemId] : [])))]
     const empIds = p.order.employeeId ? [p.order.employeeId] : []
@@ -284,12 +316,18 @@ export class SyncService {
     // Pesanan tersimpan yang sama sudah dibayar lewat order lain: kemungkinan dobel, tinjau dan void salah satu.
     if (p.order.savedOrderId && (await this.repo.otherOrderForSavedOrder(device.tenantId, p.order.savedOrderId, p.order.id)))
       flags.push('saved_order_paid_twice')
+    if (numberTaken) flags.push('receipt_number_conflict')
     const status: SyncResultStatus = flags.length > 0 ? 'conflict' : 'ok'
-    await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), p, {
+    await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), { ...p, order: { ...p.order, number } }, {
       tenantId: device.tenantId,
       outletId: device.outletId,
       flags,
     })
-    return flags.length > 0 ? { id: e.id, status, flags } : { id: e.id, status }
+    return {
+      id: e.id,
+      status,
+      ...(flags.length > 0 ? { flags } : {}),
+      ...(numberTaken ? { number } : {}),
+    }
   }
 }

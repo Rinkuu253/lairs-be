@@ -55,6 +55,12 @@ const PullResponse = t.Object({
     }),
     { description: 'Selalu lengkap: absensi hari bisnis ini ditambah sesi yang belum absen pulang, dari semua perangkat' },
   ),
+  receiptSequences: t.Array(t.Object({ date: t.String({ examples: ['2026-12-23'] }), seq: t.Integer() }), {
+    description: 'Urutan struk tertinggi per tanggal untuk kode perangkat ini, 3 hari terakhir. Penghitung lokal tidak boleh lebih kecil.',
+  }),
+  rejectedEntries: t.Array(t.Object({ id: t.String(), reason: t.Nullable(t.String()) }), {
+    description: 'Entri order.* dari perangkat ini yang ditolak dan belum tersimpan. Bila di perangkat tercatat terkirim, kirim ulang dengan id yang sama.',
+  }),
   savedOrders: t.Array(SavedOrder, { description: 'Tanpa since: yang masih open. Dengan since: yang berubah (status bukan open = hapus dari perangkat)' }),
 })
 
@@ -88,5 +94,5 @@ export const syncRoutes = (auth: ReturnType<typeof authPlugin>, svc: SyncService
       device: true,
       body: PushBody,
       response: { 200: Envelope(t.Object({ results: t.Array(PushResult) })), ...Errors(400, 401) },
-      detail: { summary: 'Kirim antrean outbox perangkat', description: 'Maksimal 100 entri, diproses berurutan, idempoten per `entries[].id`. Hasil per entri: `ok`, `duplicate` (sudah pernah diterima), `conflict` (diterima tetapi ditandai untuk ditinjau, lihat `flags`), atau `rejected` (lihat `reason`; perbaiki lalu kirim entri baru). Payload per tipe ada di skema komponen `*Payload`.\n\nTipe: `order.paid`, `order.voided`, `order.refunded`, `shift.opened`, `shift.closed`, `shift.opening_cash_changed`, `cash.recorded`, `cash.removed`, `attendance.clock_in`, `attendance.clock_out`, `saved_order.saved`, `saved_order.closed`, `member.created`.' },
+      detail: { summary: 'Kirim antrean outbox perangkat', description: 'Maksimal 100 entri, diproses berurutan, idempoten per `entries[].id`. Hasil per entri: `ok`, `duplicate` (sudah pernah diterima), `conflict` (diterima tetapi ditandai untuk ditinjau, lihat `flags`), atau `rejected` (lihat `reason`; belum tersimpan, boleh dikirim ulang dengan id yang sama dan akan diproses lagi). Payload per tipe ada di skema komponen `*Payload`.\n\nTipe: `order.paid`, `order.voided`, `order.refunded`, `shift.opened`, `shift.closed`, `shift.opening_cash_changed`, `cash.recorded`, `cash.removed`, `attendance.clock_in`, `attendance.clock_out`, `saved_order.saved`, `saved_order.closed`, `member.created`.' },
     })

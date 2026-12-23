@@ -58,6 +58,10 @@ export interface SyncRepository {
   orderNumberTaken(tenantId: string, number: string): Promise<boolean>
   otherOrderForSavedOrder(tenantId: string, savedOrderId: string, exceptOrderId: string): Promise<string | null>
   voidedSince(tenantId: string, since: Date | null): Promise<{ orderId: string; voidedAt: string; reason: string }[]>
+  /** Urutan struk tertinggi per tanggal (YYYY-MM-DD di nomor struk) untuk satu kode perangkat. */
+  lastReceiptSequences(tenantId: string, deviceCode: string, since: Date): Promise<{ date: string; seq: number }[]>
+  /** Entri order.* dari perangkat ini yang ditolak dan datanya belum ada di server. */
+  rejectedOrderEntries(tenantId: string, deviceId: string): Promise<{ id: string; reason: string | null }[]>
   insertPaidOrder(
     entry: SyncEntryRecord,
     data: PaidOrder,

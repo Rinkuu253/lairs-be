@@ -261,4 +261,5 @@ export const PushResult = t.Object({
   status: t.Union([t.Literal('ok'), t.Literal('duplicate'), t.Literal('conflict'), t.Literal('rejected')]),
   reason: t.Optional(t.String()),
   flags: t.Optional(t.Array(t.String())),
+  number: t.Optional(t.String({ description: 'Nomor struk pengganti, hanya bila nomor yang dikirim sudah dipakai order lain (`receipt_number_conflict`)' })),
 })

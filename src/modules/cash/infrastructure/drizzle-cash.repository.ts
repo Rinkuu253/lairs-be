@@ -1,9 +1,10 @@
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { cashMovements, shiftOpeningCashChanges, shifts, syncEntries } from '../../../infrastructure/db/schema'
+import { cashMovements, shiftOpeningCashChanges, shifts } from '../../../infrastructure/db/schema'
 import type { BusinessDayContext } from '../../../shared/domain/business-day'
 import { businessRange } from '../../../shared/infrastructure/business-day'
 import type { SyncEntryRecord } from '../../sync/application/ports'
+import { writeSyncEntry } from '../../sync/infrastructure/write-sync-entry'
 import type { CashRepository, ShiftSummaryRow } from '../application/ports'
 import type { CashMovement, CashMovementType, OpeningCashChange } from '../domain/cash'
 
@@ -58,7 +59,7 @@ export class DrizzleCashRepository implements CashRepository {
 
   async changeOpeningCash(entry: SyncEntryRecord, c: OpeningCashChange) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx.insert(shiftOpeningCashChanges).values(c)
       await tx.update(shifts).set({ openingCash: c.newAmount }).where(and(eq(shifts.tenantId, c.tenantId), eq(shifts.id, c.shiftId)))
     })
@@ -66,14 +67,14 @@ export class DrizzleCashRepository implements CashRepository {
 
   async insertMovement(entry: SyncEntryRecord, m: CashMovement) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx.insert(cashMovements).values(m)
     })
   }
 
   async removeMovement(entry: SyncEntryRecord, tenantId: string, id: string, removedAt: Date) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx.update(cashMovements).set({ removedAt }).where(and(eq(cashMovements.tenantId, tenantId), eq(cashMovements.id, id)))
     })
   }

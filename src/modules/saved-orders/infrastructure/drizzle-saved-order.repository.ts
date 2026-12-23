@@ -1,8 +1,9 @@
 import { and, desc, eq, gt } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { savedOrders, syncEntries } from '../../../infrastructure/db/schema'
+import { savedOrders } from '../../../infrastructure/db/schema'
 import type { OrderChannel, OrderType } from '../../../shared/domain/types'
 import type { SyncEntryRecord } from '../../sync/application/ports'
+import { writeSyncEntry } from '../../sync/infrastructure/write-sync-entry'
 import type { SavedOrderRepository } from '../application/ports'
 import type { SavedOrder, SavedOrderMember, SavedOrderStatus } from '../domain/saved-order'
 
@@ -24,14 +25,14 @@ export class DrizzleSavedOrderRepository implements SavedOrderRepository {
 
   async insert(entry: SyncEntryRecord, s: SavedOrder) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx.insert(savedOrders).values(s)
     })
   }
 
   async close(entry: SyncEntryRecord, tenantId: string, id: string, status: Exclude<SavedOrderStatus, 'open'>, closedAt: Date) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx
         .update(savedOrders)
         .set({ status, closedAt, updatedAt: new Date() })

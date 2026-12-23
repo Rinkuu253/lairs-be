@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, gte, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
-import { attendances, devices, employees, syncEntries } from '../../../infrastructure/db/schema'
+import { attendances, devices, employees } from '../../../infrastructure/db/schema'
 import type { BusinessDayContext } from '../../../shared/domain/business-day'
 import type { SyncEntryRecord } from '../../sync/application/ports'
+import { writeSyncEntry } from '../../sync/infrastructure/write-sync-entry'
 import type { AttendanceRepository } from '../application/ports'
 import type { Attendance } from '../domain/attendance'
 
@@ -28,14 +29,14 @@ export class DrizzleAttendanceRepository implements AttendanceRepository {
 
   async insert(entry: SyncEntryRecord, a: Attendance) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx.insert(attendances).values(a)
     })
   }
 
   async close(entry: SyncEntryRecord, tenantId: string, id: string, clockOutAt: Date) {
     await this.db.transaction(async (tx) => {
-      await tx.insert(syncEntries).values(entry)
+      await writeSyncEntry(tx, entry)
       await tx
         .update(attendances)
         .set({ clockOutAt, updatedAt: new Date() })

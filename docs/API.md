@@ -69,7 +69,7 @@ PIN diverifikasi lokal di perangkat (offline). `pinHash = hex(PBKDF2-SHA256(pin,
 ```
 
 Respons: `{ "data": { "results": [{ "id": "uuidv7", "status": "ok|duplicate|conflict|rejected", "reason"?: "teks" }] } }`.
-Idempoten berdasarkan `entries[].id`. Transaksi `order.paid` tidak pernah ditolak karena konflik, hanya ditandai (`conflict`). `rejected` hanya untuk data tidak valid.
+Idempoten berdasarkan `entries[].id`. Transaksi `order.paid` tidak pernah ditolak karena konflik, hanya ditandai (`conflict`). `rejected` hanya untuk data tidak valid; entri yang ditolak belum tersimpan dan boleh dikirim ulang dengan `id` yang sama (diproses lagi, bukan dijawab `duplicate`).
 
 Tipe entri: `order.paid`, `order.voided`, `order.refunded`, `shift.opened`, `shift.closed`.
 
@@ -169,7 +169,7 @@ Implementasi acuan: `src/shared/domain/pricing.ts` (`calculateTotals`), dengan t
 
 Ditolak (`rejected`, alasan di `reason`) bila:
 - `entityId` tidak sama dengan `order.id`, atau `order.deviceId` bukan perangkat pengirim.
-- `order.number` tidak diawali `<kode perangkat>-`, atau nomor sudah dipakai order lain.
+- `order.number` tidak diawali `<kode perangkat>-`.
 - `lineTotal`, `subtotal`, atau `total` tidak sesuai rumus di atas.
 - Jumlah `payments[].amount` tidak sama dengan `total`, atau untuk tunai `change != received - amount`.
 - Item custom punya `menuItemId`, item menu tanpa `menuItemId`, atau `priceChanged=true` tanpa `menuPrice` (harga asli).
@@ -179,6 +179,7 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 - `menu_item_missing`: menu sudah dihapus di dashboard.
 - `clock_skew`: `createdAt` lebih dari 10 menit di depan jam server.
 - `unknown_employee`: `employeeId` tidak dikenal.
+- `receipt_number_conflict`: nomor struk sudah dipakai order lain. Server menyimpan nomor pengganti berakhiran (`KSR1-20261129-0001-2`) dan mengirimnya di `results[].number`.
 - `approver_not_supervisor` (pada void/refund): `approvedBy` kosong atau berperan kasir.
 
 `order.voided` memakai sisa nominal yang belum direfund (field `amount` diabaikan); void kedua untuk order yang sama dijawab `duplicate`. Total refund tidak boleh melebihi total bayar. `shift.closed` ditolak bila `difference != closingCash - expectedCash` atau shift belum pernah dibuka. Maksimal 100 entri per push.
@@ -588,7 +589,7 @@ Perilaku perangkat:
 
 Dengan sampai 5 perangkat menulis bersamaan, aturan yang sudah ada tetap menjaga data:
 - Semua entri `/sync/push` idempoten per `entries[].id` (UUIDv7 dari perangkat); kiriman ganda atau balapan dijawab `duplicate`.
-- Nomor struk memakai kode perangkat (`KSR1-...`, unik per akun), jadi dua perangkat tidak bisa membuat nomor yang sama. Shift dan rekap kas per perangkat.
+- Nomor struk memakai kode perangkat (`KSR1-...`, unik per akun), jadi dua perangkat aktif tidak bisa membuat nomor yang sama. Perangkat yang didaftarkan ulang dengan kode lama melanjutkan urutan dari `receiptSequences`. Shift dan rekap kas per perangkat.
 - `saved_order.closed` pertama yang menang; penutupan kedua dari perangkat lain dijawab `duplicate`. Bila nanti pesanan tersimpan dibuka di dua perangkat dan sama-sama dibayar, order kedua ditandai `saved_order_paid_twice` dan bisa di-void dari area kelola (lihat Void transaksi).
 - `member.created` dengan nomor HP yang sudah ada ditandai `conflict` (sudah berlaku).
 - Master data (menu, pajak, karyawan) diubah dari dashboard lewat REST dan tiba di semua perangkat lewat `/sync/pull` (perubahan terakhir menang).
@@ -658,3 +659,12 @@ Tanpa migrasi. Semua angka laporan dari semua perangkat; order batal tidak dihit
 - `attendance.clock_in` saat karyawan masih punya sesi terbuka di hari bisnis yang sama dijawab `duplicate` (sebelumnya `rejected`). Sesi terbuka dari hari sebelumnya tidak menghalangi.
 - `attendance.clock_out` dengan id sesi yang tidak dikenal menutup sesi terbuka karyawan itu di hari bisnis yang sama (absen pulang dari perangkat lain).
 - `/sync/pull` tambah `attendances: [{ id, employeeId, employeeName, role, businessDate, clockInAt, clockOutAt }]`, selalu lengkap: hari bisnis ini + yang belum absen pulang, semua perangkat.
+
+## Transaksi ditolak dan nomor struk (2026-12-23)
+
+Tanpa migrasi.
+
+- `duplicate` hanya berarti entri atau datanya memang sudah tersimpan. Entri yang pernah `rejected` diproses ulang saat dikirim lagi dengan `id` yang sama.
+- `/sync/pull` tambah `rejectedEntries: [{ id, reason }]`: entri `order.*` dari perangkat ini yang ditolak dan belum tersimpan. Perangkat yang mencatatnya sebagai terkirim mengembalikannya ke antrean.
+- `/sync/pull` tambah `receiptSequences: [{ date: "YYYY-MM-DD", seq }]`: urutan struk tertinggi per tanggal untuk kode perangkat ini, 3 hari terakhir. Perangkat menaikkan penghitung lokalnya bila lebih kecil.
+- Nomor yang tetap bentrok tidak menolak transaksi: lihat `receipt_number_conflict` di "Cek server pada `order.paid`".

@@ -1,7 +1,8 @@
-import { and, eq, gt, inArray, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, ne, sql } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
 import { members, orderEvents, orderItems, orders, orderTaxes, payments, shifts, syncEntries } from '../../../infrastructure/db/schema'
 import type { SyncEntryRecord, SyncRepository } from '../application/ports'
+import { upsertSyncEntry, writeSyncEntry } from './write-sync-entry'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -22,11 +23,11 @@ export class DrizzleSyncRepository implements SyncRepository {
   }
 
   async recordEntry(entry: SyncEntryRecord) {
-    await this.db.insert(syncEntries).values(entry).onConflictDoNothing()
+    await upsertSyncEntry(this.db, entry)
   }
 
   private async record(tx: Tx, entry: SyncEntryRecord | null) {
-    if (entry) await tx.insert(syncEntries).values(entry)
+    if (entry) await writeSyncEntry(tx, entry)
   }
 
   async orderExists(tenantId: string, orderId: string) {
@@ -69,6 +70,40 @@ export class DrizzleSyncRepository implements SyncRepository {
       .from(orders)
       .where(and(eq(orders.tenantId, tenantId), eq(orders.number, number)))
     return !!r
+  }
+
+  async lastReceiptSequences(tenantId: string, deviceCode: string, since: Date) {
+    const day = sql<string>`split_part(${orders.number}, '-', 2)`
+    const rows = await this.db
+      .select({ day, seq: sql<number>`max(split_part(${orders.number}, '-', 3)::int)` })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.tenantId, tenantId),
+          gte(orders.paidAt, since),
+          sql`${orders.number} ~ ${`^${deviceCode}-[0-9]{8}-[0-9]{1,9}(-[0-9]+)?$`}`,
+        ),
+      )
+      .groupBy(day)
+      .orderBy(day)
+    return rows.map((r) => ({ date: `${r.day.slice(0, 4)}-${r.day.slice(4, 6)}-${r.day.slice(6)}`, seq: r.seq }))
+  }
+
+  async rejectedOrderEntries(tenantId: string, deviceId: string) {
+    return this.db
+      .select({ id: syncEntries.id, reason: syncEntries.reason })
+      .from(syncEntries)
+      .where(
+        and(
+          eq(syncEntries.tenantId, tenantId),
+          eq(syncEntries.deviceId, deviceId),
+          eq(syncEntries.status, 'rejected'),
+          inArray(syncEntries.type, ['order.paid', 'order.voided', 'order.refunded']),
+          sql`not exists (select 1 from ${orders} o where o.id = ${syncEntries.entityId})`,
+        ),
+      )
+      .orderBy(desc(syncEntries.receivedAt))
+      .limit(500)
   }
 
   async insertPaidOrder(
