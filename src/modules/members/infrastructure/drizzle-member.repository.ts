@@ -2,7 +2,7 @@ import { and, eq, ne, sql, type SQL } from 'drizzle-orm'
 import type { Database } from '../../../infrastructure/db/client'
 import { members, memberSettings } from '../../../infrastructure/db/schema'
 import type { MemberOrderRow, MemberRepository, MemberSettingsRepository } from '../application/ports'
-import type { Member, MemberSettings, MemberWithStats } from '../domain/member'
+import type { Member, MemberSettings, MemberWithStats, PointsPause } from '../domain/member'
 
 interface Row {
   id: string
@@ -53,7 +53,7 @@ const withStats = (tenantId: string, where: SQL) => sql`
   from members m
   left join (
     select o.member_id,
-      sum(o.points_earned) as points,
+      sum(o.points_earned - o.points_redeemed) as points,
       count(*) as visit_count,
       sum((o.total - o.tax) - coalesce((select round(sum(e.amount)::numeric * (o.total - o.tax) / nullif(o.total, 0))
          from order_events e where e.order_id = o.id and e.type = 'refund'), 0)) as total_spent,
@@ -118,7 +118,7 @@ export class DrizzleMemberRepository implements MemberRepository {
 
   async orders(tenantId: string, memberId: string, limit: number): Promise<MemberOrderRow[]> {
     const rows = (await this.db.execute(sql`
-      select o.id, o.number, o.paid_at, o.total, o.points_earned,
+      select o.id, o.number, o.paid_at, o.total, o.points_earned, o.points_redeemed,
         (select coalesce(sum(i.qty), 0) from order_items i where i.order_id = o.id)::int as item_count,
         exists (select 1 from order_events e where e.order_id = o.id and e.type = 'void') as voided,
         coalesce((select sum(e.amount) from order_events e where e.order_id = o.id and e.type = 'refund'), 0)::int as refunded
@@ -131,6 +131,7 @@ export class DrizzleMemberRepository implements MemberRepository {
       paid_at: Date | string
       total: number
       points_earned: number
+      points_redeemed: number
       item_count: number
       voided: boolean
       refunded: number
@@ -141,6 +142,7 @@ export class DrizzleMemberRepository implements MemberRepository {
       paidAt: toDate(r.paid_at),
       total: r.total,
       pointsEarned: r.points_earned,
+      pointsRedeemed: r.points_redeemed,
       itemCount: r.item_count,
       voided: r.voided,
       refunded: r.refunded,
@@ -156,10 +158,15 @@ export class DrizzleMemberSettingsRepository implements MemberSettingsRepository
     return r?.data ?? null
   }
 
-  async save(tenantId: string, data: MemberSettings, at: Date) {
+  async pauses(tenantId: string) {
+    const [r] = await this.db.select({ pauses: memberSettings.pointsPauses }).from(memberSettings).where(eq(memberSettings.tenantId, tenantId))
+    return r?.pauses ?? []
+  }
+
+  async save(tenantId: string, data: MemberSettings, pointsPauses: PointsPause[], at: Date) {
     await this.db
       .insert(memberSettings)
-      .values({ tenantId, data, updatedAt: at })
-      .onConflictDoUpdate({ target: memberSettings.tenantId, set: { data, updatedAt: at } })
+      .values({ tenantId, data, pointsPauses, updatedAt: at })
+      .onConflictDoUpdate({ target: memberSettings.tenantId, set: { data, pointsPauses, updatedAt: at } })
   }
 }

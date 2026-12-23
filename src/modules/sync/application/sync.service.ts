@@ -302,23 +302,28 @@ export class SyncService {
 
     const menuIds = [...new Set(p.items.flatMap((i) => (i.menuItemId ? [i.menuItemId] : [])))]
     const empIds = p.order.employeeId ? [p.order.employeeId] : []
-    const [menu, emps, memberKnown] = await Promise.all([
+    const [menu, emps, member, pointsPaused] = await Promise.all([
       this.menuItems.findManyByIds(device.tenantId, menuIds),
       this.employees.findManyByIds(device.tenantId, empIds),
-      p.order.memberId ? this.master.members.exists(device.tenantId, p.order.memberId) : Promise.resolve(true),
+      p.order.memberId ? this.master.members.findById(device.tenantId, p.order.memberId) : null,
+      p.order.memberId ? this.master.memberService.pointsPausedAt(device.tenantId, new Date(p.order.paidAt)) : false,
     ])
     const flags = detectOrderFlags(p, {
       receivedAt: this.clock.now(),
       knownMenuItemIds: new Set(menu.filter((m) => !m.deleted).map((m) => m.id)),
       knownEmployeeIds: new Set(emps.map((x) => x.id)),
-      memberKnown,
+      memberKnown: !p.order.memberId || !!member,
+      memberPoints: member?.points,
+      pointsPaused,
     })
+    // Dibayar saat poin dibekukan: tidak menambah poin, walau perangkat belum tahu atau baru mengirim sekarang.
+    const order: PaidOrder = { ...p, order: { ...p.order, number, ...(pointsPaused ? { pointsEarned: 0 } : {}) } }
     // Pesanan tersimpan yang sama sudah dibayar lewat order lain: kemungkinan dobel, tinjau dan void salah satu.
     if (p.order.savedOrderId && (await this.repo.otherOrderForSavedOrder(device.tenantId, p.order.savedOrderId, p.order.id)))
       flags.push('saved_order_paid_twice')
     if (numberTaken) flags.push('receipt_number_conflict')
     const status: SyncResultStatus = flags.length > 0 ? 'conflict' : 'ok'
-    await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), { ...p, order: { ...p.order, number } }, {
+    await this.repo.insertPaidOrder(this.record(device, e, status, flags.join(',') || undefined), order, {
       tenantId: device.tenantId,
       outletId: device.outletId,
       flags,

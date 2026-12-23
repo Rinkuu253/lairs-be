@@ -3,6 +3,8 @@ import { conflict, notFound, unprocessable } from '../../../shared/domain/errors
 import {
   defaultMemberSettings,
   emptyStats,
+  isPausedAt,
+  nextPauses,
   normalizePhone,
   toPublicMember,
   type Member,
@@ -128,12 +130,25 @@ export class MembersService {
   }
 
   async settings(tenantId: string): Promise<MemberSettings> {
-    return (await this.settingsRepo.get(tenantId)) ?? defaultMemberSettings()
+    // Data lama belum punya redeemOn/pointValue: lengkapi dengan bawaan.
+    return { ...defaultMemberSettings(), ...(await this.settingsRepo.get(tenantId)) }
   }
 
-  async saveSettings(tenantId: string, s: MemberSettings) {
+  /** redeemOn/pointValue opsional (aplikasi versi lama tidak mengirimnya): nilai tersimpan dipertahankan. */
+  async saveSettings(tenantId: string, input: Pick<MemberSettings, 'pointsOn' | 'pointsPerAmount'> & Partial<MemberSettings>) {
+    const s: MemberSettings = { ...(await this.settings(tenantId)), ...input }
     if (s.pointsPerAmount < 100) throw unprocessable('INVALID_MEMBER_SETTINGS', 'Belanja per poin minimal Rp100')
-    await this.settingsRepo.save(tenantId, s, this.clock.now())
+    if (s.pointValue < 1) throw unprocessable('INVALID_MEMBER_SETTINGS', 'Nilai 1 poin minimal Rp1')
+    const now = this.clock.now()
+    await this.settingsRepo.save(tenantId, s, nextPauses(await this.settingsRepo.pauses(tenantId), s.pointsOn, now), now)
     return s
+  }
+
+  /**
+   * Poin dibekukan saat transaksi itu dibayar? Perangkat offline bisa belum tahu poin sudah dimatikan,
+   * atau baru mengirim transaksinya setelah poin dinyalakan lagi.
+   */
+  async pointsPausedAt(tenantId: string, at: Date) {
+    return isPausedAt(await this.settingsRepo.pauses(tenantId), at)
   }
 }

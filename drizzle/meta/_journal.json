@@ -78,6 +78,13 @@
       "when": 1797948127826,
       "tag": "0010_addon_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797996243997,
+      "tag": "0011_member_points_redeem",
+      "breakpoints": true
     }
   ]
 }

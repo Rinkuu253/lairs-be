@@ -131,6 +131,8 @@ export class DrizzleSyncRepository implements SyncRepository {
         memberId: o.memberId ?? null,
         memberName: o.memberId ? (o.memberName ?? null) : null,
         pointsEarned: o.memberId ? (o.pointsEarned ?? 0) : 0,
+        pointsRedeemed: o.memberId ? (o.pointsRedeemed ?? 0) : 0,
+        pointsDiscount: o.pointsDiscount ?? 0,
         savedOrderId: o.savedOrderId ?? null,
         serviceCharge: o.serviceCharge,
         tax: o.tax,

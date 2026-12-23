@@ -51,6 +51,9 @@ export interface PaidOrderHeader {
   memberId?: string | null
   memberName?: string | null
   pointsEarned?: number
+  /** Poin yang ditukar dan potongannya dalam rupiah. */
+  pointsRedeemed?: number
+  pointsDiscount?: number
   /** Opsional: pesanan tersimpan yang dibayar lewat order ini. */
   savedOrderId?: string | null
   serviceCharge: number
@@ -102,6 +105,8 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
   if (o.memberId && !o.memberName?.trim()) errors.push('order.memberId wajib disertai memberName')
   if (!o.memberId && (o.pointsEarned ?? 0) > 0) errors.push('pointsEarned hanya untuk order dengan member')
   if ((o.pointsEarned ?? 0) > Math.max(0, o.subtotal)) errors.push('pointsEarned melebihi subtotal')
+  if (!o.memberId && (o.pointsRedeemed ?? 0) > 0) errors.push('pointsRedeemed hanya untuk order dengan member')
+  if ((o.pointsRedeemed ?? 0) > 0 !== (o.pointsDiscount ?? 0) > 0) errors.push('pointsRedeemed dan pointsDiscount harus diisi bersama')
   if (p.items.length === 0) errors.push('order tanpa item')
   if (p.payments.length === 0) errors.push('order tanpa pembayaran')
 
@@ -128,7 +133,8 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
   const itemsTotal = p.items.reduce((s, it) => s + it.lineTotal, 0)
   if ((o.discount ?? 0) > itemsTotal) errors.push('order.discount melebihi jumlah item')
   if ((o.discount ?? 0) > 0 && !o.discountName?.trim()) errors.push('order.discount wajib punya discountName')
-  const subtotal = itemsTotal - (o.discount ?? 0)
+  if ((o.pointsDiscount ?? 0) > itemsTotal - (o.discount ?? 0)) errors.push('order.pointsDiscount melebihi jumlah setelah diskon')
+  const subtotal = itemsTotal - (o.discount ?? 0) - (o.pointsDiscount ?? 0)
   if (subtotal !== o.subtotal) errors.push(`order.subtotal ${o.subtotal} != ${subtotal}`)
   const total = expectedTotal(o)
   if (total !== o.total) errors.push(`order.total ${o.total} != ${total}`)
@@ -180,7 +186,7 @@ export const validateTaxBreakdown = (p: PaidOrder): string[] => {
 /** Penanda konflik (diterima tetapi perlu ditinjau). */
 export const detectOrderFlags = (
   p: PaidOrder,
-  ctx: { receivedAt: Date; knownMenuItemIds: Set<string>; knownEmployeeIds: Set<string>; memberKnown?: boolean },
+  ctx: { receivedAt: Date; knownMenuItemIds: Set<string>; knownEmployeeIds: Set<string>; memberKnown?: boolean; memberPoints?: number; pointsPaused?: boolean },
 ): string[] => {
   const flags = new Set<string>()
   if (Date.parse(p.order.createdAt) - ctx.receivedAt.getTime() > CLOCK_SKEW_TOLERANCE_MS) flags.add('clock_skew')
@@ -189,5 +195,11 @@ export const detectOrderFlags = (
   }
   if (p.order.employeeId && !ctx.knownEmployeeIds.has(p.order.employeeId)) flags.add('unknown_employee')
   if (p.order.memberId && ctx.memberKnown === false) flags.add('unknown_member')
+  const redeemed = p.order.pointsRedeemed ?? 0
+  if (redeemed > 0) {
+    // Potongan sudah diberikan ke pelanggan: order tetap diterima, pemilik meninjau.
+    if (ctx.pointsPaused) flags.add('points_frozen')
+    if (ctx.memberPoints !== undefined && redeemed > ctx.memberPoints) flags.add('points_insufficient')
+  }
   return [...flags]
 }

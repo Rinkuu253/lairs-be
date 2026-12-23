@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { normalizePhone, pointsFor } from '../src/modules/members/domain/member'
+import { isPausedAt, nextPauses, normalizePhone, pointsFor } from '../src/modules/members/domain/member'
 import { setupApp, uuid } from './helpers'
 
 let h: Awaited<ReturnType<typeof setupApp>>
@@ -59,7 +59,7 @@ describe('aturan member', () => {
 describe('member dari dashboard', () => {
   test('pengaturan bawaan dan simpan', async () => {
     const def = await h.call('GET', '/api/v1/settings/member', { token: s.token })
-    expect(def.json.data).toEqual({ pointsOn: true, pointsPerAmount: 10000 })
+    expect(def.json.data).toEqual({ pointsOn: true, pointsPerAmount: 10000, redeemOn: false, pointValue: 100 })
     const bad = await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 50 } })
     expect(bad.status).toBe(400)
     const put = await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 5000 } })
@@ -158,5 +158,93 @@ describe('member dari kasir', () => {
     expect(d.json.data.membersOnly).toBe(true)
     const plain = await h.call('POST', '/api/v1/discounts', { token: s.token, body: { name: 'Promo', kind: 'amount', value: 1000, scope: 'order' } })
     expect(plain.json.data.membersOnly).toBe(false)
+  })
+})
+
+describe('tukar poin dan poin dibekukan', () => {
+  /** Order dengan harga `gross`, tukar `points` poin @Rp100, dibayar pada `paidAt`. */
+  const redeem = (gross: number, m: { id: string; name: string; earned: number; points: number }, paidAt = new Date().toISOString()) => {
+    const o = order(gross - m.points * 100, { id: m.id, name: m.name, points: m.earned })
+    Object.assign(o.payload.order, { pointsRedeemed: m.points, pointsDiscount: m.points * 100, createdAt: paidAt, paidAt })
+    Object.assign(o.payload.items[0]!, { unitPrice: gross, lineTotal: gross })
+    return o
+  }
+  const send = async (o: { id: string; payload: unknown }) => (await push('order.paid', o.id, o.payload)).json.data.results[0]
+  const points = async () => (await h.call('GET', `/api/v1/members/${s.budi.id}`, { token: s.token })).json.data.member.points
+  const save = (body: object) => h.call('PUT', '/api/v1/settings/member', { token: s.token, body })
+
+  test('riwayat jeda: hanya pergantian yang dicatat', () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, n))
+    let p = nextPauses([], true, at(1))
+    expect(p).toEqual([])
+    p = nextPauses(p, false, at(2))
+    p = nextPauses(p, false, at(3))
+    p = nextPauses(p, true, at(4))
+    p = nextPauses(p, true, at(5))
+    expect(p).toEqual([{ from: at(2).toISOString(), to: at(4).toISOString() }])
+    expect([1, 2, 3, 4].map((n) => isPausedAt(p, at(n)))).toEqual([false, true, true, false])
+  })
+
+  test('aplikasi versi lama tidak menghapus nilai tukar', async () => {
+    expect((await save({ pointsOn: true, pointsPerAmount: 10000, redeemOn: true, pointValue: 100 })).json.data).toMatchObject({ redeemOn: true, pointValue: 100 })
+    expect((await save({ pointsOn: true, pointsPerAmount: 10000 })).json.data).toMatchObject({ redeemOn: true, pointValue: 100 })
+    expect((await save({ pointsOn: true, pointsPerAmount: 10000, pointValue: 0 })).status).toBe(400)
+  })
+
+  test('tukar mengurangi saldo dan subtotal; batal mengembalikan; dihitung sebagai diskon', async () => {
+    const m = { id: s.budi.id, name: 'Budi' }
+    expect((await send(order(500000, { ...m, points: 50 }))).status).toBe('ok')
+    const o = redeem(20000, { ...m, earned: 1, points: 30 })
+    expect(await send(o)).toMatchObject({ status: 'ok' })
+    expect(await points()).toBe(21)
+    const detail = (await h.call('GET', `/api/v1/orders/${o.id}`, { token: s.token })).json.data.order
+    expect(detail).toMatchObject({ subtotal: 17000, discount: 0, pointsRedeemed: 30, pointsDiscount: 3000 })
+    const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10)
+    const from = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
+    const dash = (await h.call('GET', `/api/v1/dashboard/summary?from=${from}&to=${day}`, { token: s.token })).json.data
+    expect(dash.review.discountTotal).toBe(3000)
+    await h.call('POST', `/api/v1/orders/${o.id}/void`, { token: s.token, body: { reason: 'Salah input' } })
+    expect(await points()).toBe(50)
+  })
+
+  test('payload tukar poin yang tidak konsisten ditolak, saldo kurang ditandai', async () => {
+    const m = { id: s.budi.id, name: 'Budi' }
+    const noMember = redeem(20000, { ...m, earned: 0, points: 10 })
+    Object.assign(noMember.payload.order, { memberId: null, memberName: null })
+    expect((await send(noMember)).status).toBe('rejected')
+    const half = redeem(20000, { ...m, earned: 0, points: 10 })
+    Object.assign(half.payload.order, { pointsRedeemed: 0 })
+    expect((await send(half)).status).toBe('rejected')
+    const wrong = redeem(20000, { ...m, earned: 0, points: 10 })
+    Object.assign(wrong.payload.order, { pointsDiscount: 500 })
+    expect((await send(wrong)).status).toBe('rejected')
+    const over = redeem(20000, { ...m, earned: 0, points: 60 })
+    expect(await send(over)).toMatchObject({ status: 'conflict', flags: ['points_insufficient'] })
+    expect(await points()).toBe(-10)
+    await h.call('POST', `/api/v1/orders/${over.id}/void`, { token: s.token, body: { reason: 'Saldo kurang' } })
+  })
+
+  test('selama dimatikan poin tidak bertambah, juga bila baru dikirim setelah dinyalakan lagi', async () => {
+    const m = { id: s.budi.id, name: 'Budi' }
+    const before = new Date().toISOString()
+    await Bun.sleep(5)
+    await save({ pointsOn: false, pointsPerAmount: 10000 })
+    await Bun.sleep(5)
+    const during = new Date().toISOString()
+    expect(await points()).toBe(50)
+    expect(await send(redeem(20000, { ...m, earned: 0, points: 10 }, during))).toMatchObject({ status: 'conflict', flags: ['points_frozen'] })
+    expect(await points()).toBe(40)
+    await Bun.sleep(5)
+    await save({ pointsOn: true, pointsPerAmount: 10000 })
+
+    const late = order(30000, { ...m, points: 3 })
+    Object.assign(late.payload.order, { createdAt: during, paidAt: during })
+    expect((await send(late)).status).toBe('ok')
+    expect(await points()).toBe(40)
+    // Dibayar sebelum dimatikan, baru terkirim sekarang: tetap dapat poin.
+    const early = order(30000, { ...m, points: 3 })
+    Object.assign(early.payload.order, { createdAt: before, paidAt: before })
+    await send(early)
+    expect(await points()).toBe(43)
   })
 })

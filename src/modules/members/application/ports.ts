@@ -1,4 +1,4 @@
-import type { Member, MemberSettings, MemberWithStats } from '../domain/member'
+import type { Member, MemberSettings, MemberWithStats, PointsPause } from '../domain/member'
 
 export interface MemberOrderRow {
   id: string
@@ -6,6 +6,7 @@ export interface MemberOrderRow {
   paidAt: Date
   total: number
   pointsEarned: number
+  pointsRedeemed: number
   itemCount: number
   voided: boolean
   refunded: number
@@ -25,5 +26,7 @@ export interface MemberRepository {
 
 export interface MemberSettingsRepository {
   get(tenantId: string): Promise<MemberSettings | null>
-  save(tenantId: string, data: MemberSettings, at: Date): Promise<void>
+  /** Riwayat poin dimatikan, kosong bila belum pernah. */
+  pauses(tenantId: string): Promise<PointsPause[]>
+  save(tenantId: string, data: MemberSettings, pauses: PointsPause[], at: Date): Promise<void>
 }

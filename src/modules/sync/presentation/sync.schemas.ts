@@ -24,6 +24,8 @@ export const PaidOrderPayload = t.Object({
     memberId: t.Optional(Nullable(Uuid)),
     memberName: t.Optional(Nullable(t.String({ maxLength: 60 }))),
     pointsEarned: t.Optional(NonNeg),
+    pointsRedeemed: t.Optional(t.Integer({ minimum: 0, description: 'Poin yang ditukar di order ini' })),
+    pointsDiscount: t.Optional(t.Integer({ minimum: 0, description: 'Potongan rupiah dari poin yang ditukar; mengurangi subtotal' })),
     savedOrderId: t.Optional(Nullable(Uuid)),
     serviceCharge: NonNeg,
     tax: NonNeg,

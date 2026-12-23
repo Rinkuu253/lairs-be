@@ -180,6 +180,7 @@ Diterima tetapi ditandai (`conflict`, dengan `flags: string[]`):
 - `clock_skew`: `createdAt` lebih dari 10 menit di depan jam server.
 - `unknown_employee`: `employeeId` tidak dikenal.
 - `receipt_number_conflict`: nomor struk sudah dipakai order lain. Server menyimpan nomor pengganti berakhiran (`KSR1-20261129-0001-2`) dan mengirimnya di `results[].number`.
+- `points_frozen`, `points_insufficient`: lihat Tukar poin.
 - `approver_not_supervisor` (pada void/refund): `approvedBy` kosong atau berperan kasir.
 
 `order.voided` memakai sisa nominal yang belum direfund (field `amount` diabaikan); void kedua untuk order yang sama dijawab `duplicate`. Total refund tidak boleh melebihi total bayar. `shift.closed` ditolak bila `difference != closingCash - expectedCash` atau shift belum pernah dibuka. Maksimal 100 entri per push.
@@ -401,21 +402,39 @@ Opsional: transaksi tetap sah tanpa member. Migrasi backend `drizzle/0004_member
 
 `Member = { id, name, phone, email|null, birthDate: "YYYY-MM-DD"|null, note|null, points, visitCount, totalSpent, lastVisitAt|null, joinedAt, deleted, updatedAt }`
 
-`MemberOrder = { id, number, paidAt, total, pointsEarned, itemCount, voided, refunded }`
+`MemberOrder = { id, number, paidAt, total, pointsEarned, pointsRedeemed, itemCount, voided, refunded }`
 
-`MemberSettings = { pointsOn: boolean, pointsPerAmount: integer >= 100 }`, bawaan `{ pointsOn: true, pointsPerAmount: 10000 }`.
+`MemberSettings = { pointsOn: boolean, pointsPerAmount: integer >= 100, redeemOn: boolean, pointValue: integer >= 1 }`, bawaan `{ pointsOn: true, pointsPerAmount: 10000, redeemOn: false, pointValue: 100 }`. Di body PUT, `redeemOn` dan `pointValue` opsional (tidak dikirim = nilai tersimpan dipertahankan).
 
 - `phone` dinormalisasi: angka saja, `+62`/`62` jadi `0`, awalan `8` jadi `08`, harus 9 sampai 15 digit (`422 INVALID_PHONE`). Unik per tenant di antara member yang belum dihapus (`409 MEMBER_PHONE_TAKEN`).
-- Statistik tidak disimpan, dihitung dari `orders` dengan `member_id` yang tidak dibatalkan: `points = jumlah pointsEarned`, `visitCount = jumlah order`, `totalSpent` = rumus omzet dashboard (total tanpa pajak, dikurangi refund proporsional), `lastVisitAt = paidAt terakhir`. Batal order otomatis mengurangi poin.
+- Statistik tidak disimpan, dihitung dari `orders` dengan `member_id` yang tidak dibatalkan: `points = jumlah pointsEarned - jumlah pointsRedeemed`, `visitCount = jumlah order`, `totalSpent` = rumus omzet dashboard (total tanpa pajak, dikurangi refund proporsional), `lastVisitAt = paidAt terakhir`. Batal order otomatis menarik poin yang didapat dan mengembalikan poin yang ditukar. Refund sebagian tidak mengubah poin.
 - Hapus member: tidak bisa dipilih lagi, poinnya hilang dari daftar; order lama tetap menyimpan `memberName`.
 
 Rumus poin (identik FE `src/domain/entities/member.ts` dan BE `src/modules/members/domain/member.ts`):
 
 ```
-pointsEarned = pointsOn && memberId ? floor(order.subtotal / pointsPerAmount) : 0   // subtotal = setelah diskon, sebelum service dan pajak
+pointsEarned = pointsOn && memberId ? floor(order.subtotal / pointsPerAmount) : 0   // subtotal = setelah diskon dan tukar poin, sebelum service dan pajak
 ```
 
-Penukaran poin belum ada di v1 (dicatat manual, mis. lewat diskon manual).
+### Tukar poin dan poin dibekukan (2026-12-23)
+
+Migrasi backend `0011_member_points_redeem` (kolom `orders.points_redeemed`, `orders.points_discount`, `member_settings.points_pauses`).
+
+Rumus tukar poin (kasir, identik untuk semua perangkat):
+
+```
+dasar          = jumlah lineTotal - order.discount
+maksPoin       = min(saldo poin member, floor(dasar / pointValue))
+pointsDiscount = pointsRedeemed * pointValue
+order.subtotal = dasar - pointsDiscount        // service, pajak, dan poin baru dihitung dari sini
+```
+
+- Hanya tersedia bila `pointsOn` dan `redeemOn` menyala, pesanan punya member, dan bukan pesanan ojol.
+- `order.paid` menerima `order.pointsRedeemed` dan `order.pointsDiscount` (opsional, bawaan 0). Ditolak bila tanpa `memberId`, hanya salah satu yang terisi, atau potongan melebihi dasar.
+- Potongan poin terpisah dari `order.discount`, tetapi ikut `review.discountTotal` di dashboard.
+- `pointsOn: false` = poin **dibekukan**: tidak bertambah, tidak bisa ditukar, saldo tidak hilang, dan aktif lagi saat dinyalakan. Tidak ada kedaluwarsa poin.
+- Server mencatat rentang waktu poin mati. Order dengan `paidAt` di dalamnya disimpan dengan `pointsEarned = 0`, juga bila baru dikirim setelah poin dinyalakan lagi.
+- Ditandai (`conflict`, tetap disimpan): `points_frozen` (poin ditukar saat dibekukan, perangkat offline belum tahu), `points_insufficient` (poin yang ditukar melebihi saldo, mis. ditukar di dua perangkat offline; saldo jadi minus sampai member mengumpulkan lagi).
 
 ### Payload `order.paid` (field opsional baru)
 
@@ -449,8 +468,8 @@ Perangkat menambahkan sendiri order yang belum terkirim ke statistik member dari
 
 ### Lain-lain
 
-- `GET /orders` baris punya `memberName`. `GET /orders/:id` membawa `memberId`, `memberName`, `pointsEarned`.
-- Struk: bila ada member, dicetak `Member <nama>`, `Poin didapat +N`, dan `Total poin` (perkiraan perangkat).
+- `GET /orders` baris punya `memberName`. `GET /orders/:id` membawa `memberId`, `memberName`, `pointsEarned`, `pointsRedeemed`, `pointsDiscount`.
+- Struk: bila ada member, dicetak `Tukar N poin -Rp` di rincian total, `Member <nama>`, `Poin didapat +N`, dan `Total poin` (perkiraan perangkat).
 - Kode error baru: `INVALID_PHONE` (422), `MEMBER_PHONE_TAKEN` (409), `INVALID_MEMBER_SETTINGS` (422).
 
 ## Pajak per produk, absensi, rekap kas, pesanan tersimpan (2026-12-17)

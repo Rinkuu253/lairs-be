@@ -13,7 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { MemberSettings } from '../../modules/members/domain/member'
+import type { MemberSettings, PointsPause } from '../../modules/members/domain/member'
 import type { OutletProfile } from '../../modules/settings/domain/outlet-profile'
 import type { PaymentSettings } from '../../modules/settings/domain/payment-settings'
 import type { ReceiptSettings } from '../../modules/settings/domain/receipt-settings'
@@ -308,6 +308,8 @@ export const memberSettings = pgTable('member_settings', {
     .primaryKey()
     .references(() => tenants.id),
   data: jsonb('data').$type<MemberSettings>().notNull(),
+  /** Rentang waktu poin dimatikan; order yang dibayar di dalamnya tidak menambah poin. */
+  pointsPauses: jsonb('points_pauses').$type<PointsPause[]>().notNull().default([]),
   updatedAt: updatedAt(),
 })
 
@@ -405,6 +407,9 @@ export const orders = pgTable(
     memberId: uuid('member_id'),
     memberName: text('member_name'),
     pointsEarned: integer('points_earned').notNull().default(0),
+    /** Poin yang ditukar di order ini dan potongannya dalam rupiah (terpisah dari `discount`). */
+    pointsRedeemed: integer('points_redeemed').notNull().default(0),
+    pointsDiscount: integer('points_discount').notNull().default(0),
     /** Pesanan tersimpan yang dibayar lewat order ini; dipakai menandai pesanan tersimpan yang terbayar dua kali. */
     savedOrderId: uuid('saved_order_id'),
     serviceCharge: integer('service_charge').notNull(),

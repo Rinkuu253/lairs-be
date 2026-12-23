@@ -37,7 +37,7 @@ export class SqlDashboardQueries implements DashboardQueries {
         coalesce(sum(v.net), 0)::int as omzet,
         coalesce(sum(v.subtotal), 0)::int as subtotal,
         count(*)::int as trx_count,
-        (coalesce(sum(v.discount), 0) + coalesce((select sum(i.discount) from order_items i
+        (coalesce(sum(v.discount + v.points_discount), 0) + coalesce((select sum(i.discount) from order_items i
            where i.order_id in (select id from v)), 0))::int as discount_total,
         count(*) filter (where cardinality(v.flags) > 0)::int as flagged
       from v`)
