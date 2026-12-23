@@ -26,22 +26,31 @@ export type MemberWithStats = Member & MemberStats
 
 export const emptyStats = (): MemberStats => ({ points: 0, visitCount: 0, totalSpent: 0, lastVisitAt: null })
 
+/** Batas pengaturan. Dipakai juga untuk cek kewajaran pointsEarned pada order.paid. */
+export const MIN_POINTS_PER_AMOUNT = 100
+export const MAX_EARN_POINTS = 1000
+
+/** Cara mendapat poin: amount = per nominal belanja, item = 1 poin per item (dihitung per jumlah). */
+export type EarnMode = 'amount' | 'item'
+
 /**
- * Pengaturan member. Poin = floor(subtotal / pointsPerAmount), subtotal = setelah diskon dan tukar poin,
- * sebelum service dan pajak. Perangkat menghitung dan mengirim pointsEarned di order.paid.
+ * Pengaturan member. Poin lihat pointsFor; subtotal = setelah diskon dan tukar poin, sebelum service dan pajak. Perangkat menghitung dan mengirim pointsEarned di order.paid.
  */
 export interface MemberSettings {
   /** false = poin dibekukan: tidak bertambah dan tidak bisa ditukar, saldo tetap tersimpan. */
   pointsOn: boolean
-  /** Rupiah belanja untuk 1 poin. */
+  earnMode: EarnMode
+  /** earnMode amount: tiap belanja `pointsPerAmount` rupiah mendapat `earnPoints` poin. */
   pointsPerAmount: number
+  earnPoints: number
   /** Poin boleh ditukar jadi potongan di kasir (hanya berlaku saat pointsOn). */
   redeemOn: boolean
   /** Rupiah potongan untuk 1 poin yang ditukar. */
   pointValue: number
 }
 
-export const defaultMemberSettings = (): MemberSettings => ({ pointsOn: true, pointsPerAmount: 10_000, redeemOn: false, pointValue: 100 })
+/** Bawaan (keputusan Mat 2026-12-23): belanja Rp100 = 1 poin, 1 poin = Rp1 saat ditukar (setara 1%). */
+export const defaultMemberSettings = (): MemberSettings => ({ pointsOn: true, earnMode: 'amount', pointsPerAmount: 100, earnPoints: 1, redeemOn: false, pointValue: 1 })
 
 /** Rentang waktu poin dimatikan. `to` null = masih mati. */
 export interface PointsPause {
@@ -61,8 +70,11 @@ export const isPausedAt = (pauses: PointsPause[], at: Date): boolean =>
   pauses.some((p) => Date.parse(p.from) <= at.getTime() && (p.to === null || at.getTime() < Date.parse(p.to)))
 
 /** Poin yang didapat dari satu transaksi. Sama persis dengan laris-fe src/domain/entities/member.ts. */
-export const pointsFor = (subtotal: number, s: Pick<MemberSettings, 'pointsOn' | 'pointsPerAmount'>): number =>
-  s.pointsOn && s.pointsPerAmount > 0 && subtotal > 0 ? Math.floor(subtotal / s.pointsPerAmount) : 0
+export const pointsFor = (subtotal: number, itemCount: number, s: Pick<MemberSettings, 'pointsOn' | 'earnMode' | 'pointsPerAmount' | 'earnPoints'>): number => {
+  if (!s.pointsOn || subtotal <= 0) return 0
+  if (s.earnMode === 'item') return itemCount
+  return s.pointsPerAmount > 0 ? Math.floor(subtotal / s.pointsPerAmount) * s.earnPoints : 0
+}
 
 /**
  * No HP dinormalisasi: angka saja, +62/62 jadi 0, awalan 8 jadi 08.

@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia'
 import type { authPlugin } from '../../../presentation/http/plugins/auth'
 import { Envelope, Errors, ok, OkSchema } from '../../../presentation/http/response'
+import { MAX_EARN_POINTS, MIN_POINTS_PER_AMOUNT } from '../domain/member'
 import type { MembersService } from '../application/members.service'
 
 export const Member = t.Object({
@@ -21,14 +22,16 @@ export const Member = t.Object({
 
 export const MemberSettings = t.Object({
   pointsOn: t.Boolean(),
-  pointsPerAmount: t.Integer({ minimum: 100, description: 'Rupiah belanja (subtotal setelah diskon) untuk 1 poin' }),
+  earnMode: t.Union([t.Literal('amount'), t.Literal('item')], { description: 'amount = earnPoints poin tiap pointsPerAmount rupiah; item = 1 poin per item (jumlah qty)' }),
+  pointsPerAmount: t.Integer({ minimum: MIN_POINTS_PER_AMOUNT, description: 'Kelipatan rupiah belanja (subtotal setelah diskon) yang mendapat earnPoints poin, dipakai saat earnMode amount' }),
+  earnPoints: t.Integer({ minimum: 1, maximum: MAX_EARN_POINTS, description: 'Jumlah poin tiap kelipatan pointsPerAmount' }),
   redeemOn: t.Boolean({ description: 'Poin boleh ditukar jadi potongan di kasir (hanya berlaku saat pointsOn)' }),
   pointValue: t.Integer({ minimum: 1, maximum: 1_000_000, description: 'Rupiah potongan untuk 1 poin yang ditukar' }),
 })
 
 const MemberSettingsBody = t.Composite([
   t.Pick(MemberSettings, ['pointsOn', 'pointsPerAmount']),
-  t.Partial(t.Pick(MemberSettings, ['redeemOn', 'pointValue'])),
+  t.Partial(t.Pick(MemberSettings, ['earnMode', 'earnPoints', 'redeemOn', 'pointValue'])),
 ])
 
 const MemberOrder = t.Object({
@@ -58,13 +61,13 @@ export const membersRoutes = (auth: ReturnType<typeof authPlugin>, svc: MembersS
     .get('/settings/member', async ({ owner }) => ok(await svc.settings(owner.tenantId)), {
       owner: true,
       response: { 200: Envelope(MemberSettings), ...Errors(401) },
-      detail: { summary: 'Pengaturan poin member', description: 'Poin = floor(subtotal / pointsPerAmount); subtotal setelah diskon dan tukar poin, sebelum service dan pajak. `pointsOn: false` = poin dibekukan: tidak bertambah dan tidak bisa ditukar, saldo tetap tersimpan.' },
+      detail: { summary: 'Pengaturan poin member', description: 'Poin = floor(subtotal / pointsPerAmount) * earnPoints bila `earnMode` amount, atau jumlah item (qty) bila `item`; subtotal setelah diskon dan tukar poin, sebelum service dan pajak. `pointsOn: false` = poin dibekukan: tidak bertambah dan tidak bisa ditukar, saldo tetap tersimpan.' },
     })
     .put('/settings/member', async ({ owner, body }) => ok(await svc.saveSettings(owner.tenantId, body)), {
       owner: true,
       body: MemberSettingsBody,
       response: { 200: Envelope(MemberSettings), ...Errors(400, 401) },
-      detail: { summary: 'Simpan pengaturan poin member', description: '`redeemOn` dan `pointValue` opsional; bila tidak dikirim, nilai tersimpan dipertahankan. Waktu poin dimatikan/dinyalakan dicatat server, supaya transaksi yang dibayar selama poin mati tidak pernah menambah poin walau baru dikirim belakangan.' },
+      detail: { summary: 'Simpan pengaturan poin member', description: '`earnMode`, `earnPoints`, `redeemOn`, dan `pointValue` opsional; bila tidak dikirim, nilai tersimpan dipertahankan. Waktu poin dimatikan/dinyalakan dicatat server, supaya transaksi yang dibayar selama poin mati tidak pernah menambah poin walau baru dikirim belakangan.' },
     })
     .get('/members', async ({ owner, query }) => ok(await svc.list(owner.tenantId, query.q)), {
       owner: true,

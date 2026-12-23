@@ -51,19 +51,29 @@ describe('aturan member', () => {
     expect(normalizePhone('+62 812-3456-7890')).toBe('081234567890')
     expect(normalizePhone('812 3456 7890')).toBe('081234567890')
     expect(normalizePhone('0812')).toBeNull()
-    expect(pointsFor(45500, { pointsOn: true, pointsPerAmount: 10000 })).toBe(4)
-    expect(pointsFor(45500, { pointsOn: false, pointsPerAmount: 10000 })).toBe(0)
+    expect(pointsFor(45500, 3, { pointsOn: true, earnMode: 'amount', pointsPerAmount: 10000, earnPoints: 1 })).toBe(4)
+    expect(pointsFor(45500, 3, { pointsOn: false, earnMode: 'item', pointsPerAmount: 10000, earnPoints: 1 })).toBe(0)
+    expect(pointsFor(45500, 3, { pointsOn: true, earnMode: 'item', pointsPerAmount: 10000, earnPoints: 1 })).toBe(3)
+    expect(pointsFor(45500, 3, { pointsOn: true, earnMode: 'amount', pointsPerAmount: 10000, earnPoints: 5 })).toBe(20)
+    expect(pointsFor(0, 3, { pointsOn: true, earnMode: 'item', pointsPerAmount: 10000, earnPoints: 1 })).toBe(0)
   })
 })
 
 describe('member dari dashboard', () => {
   test('pengaturan bawaan dan simpan', async () => {
     const def = await h.call('GET', '/api/v1/settings/member', { token: s.token })
-    expect(def.json.data).toEqual({ pointsOn: true, pointsPerAmount: 10000, redeemOn: false, pointValue: 100 })
+    expect(def.json.data).toEqual({ pointsOn: true, earnMode: 'amount', pointsPerAmount: 100, earnPoints: 1, redeemOn: false, pointValue: 1 })
     const bad = await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 50 } })
     expect(bad.status).toBe(400)
     const put = await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 5000 } })
     expect(put.json.data.pointsPerAmount).toBe(5000)
+    const item = await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 5000, earnMode: 'item' } })
+    expect(item.json.data.earnMode).toBe('item')
+    expect((await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 5000, earnPoints: 1001 } })).status).toBe(400)
+    // Aplikasi versi lama tidak mengirim earnMode: pilihan tersimpan dipertahankan.
+    const old = await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 5000 } })
+    expect(old.json.data.earnMode).toBe('item')
+    await h.call('PUT', '/api/v1/settings/member', { token: s.token, body: { pointsOn: true, pointsPerAmount: 5000, earnMode: 'amount' } })
   })
 
   test('buat, no HP unik, cari, ubah', async () => {
@@ -128,6 +138,11 @@ describe('member dari kasir', () => {
   test('aturan order member dan konflik', async () => {
     const noName = order(10000, { id: s.rinaId, name: '', points: 0 })
     expect((await push('order.paid', noName.id, noName.payload)).json.data.results[0].status).toBe('rejected')
+    // Aturan paling murah hati (Rp100 = 1000 poin) tetap diterima, di atasnya ditolak.
+    const generous = order(1000, { id: s.rinaId, name: 'Rina', points: 10000 })
+    expect((await push('order.paid', generous.id, generous.payload)).json.data.results[0].status).toBe('ok')
+    const absurd = order(1000, { id: s.rinaId, name: 'Rina', points: 10001 })
+    expect((await push('order.paid', absurd.id, absurd.payload)).json.data.results[0].status).toBe('rejected')
     const pointsNoMember = order(10000)
     ;(pointsNoMember.payload.order as any).pointsEarned = 2
     expect((await push('order.paid', pointsNoMember.id, pointsNoMember.payload)).json.data.results[0].status).toBe('rejected')

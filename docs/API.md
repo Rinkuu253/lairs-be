@@ -404,7 +404,7 @@ Opsional: transaksi tetap sah tanpa member. Migrasi backend `drizzle/0004_member
 
 `MemberOrder = { id, number, paidAt, total, pointsEarned, pointsRedeemed, itemCount, voided, refunded }`
 
-`MemberSettings = { pointsOn: boolean, pointsPerAmount: integer >= 100, redeemOn: boolean, pointValue: integer >= 1 }`, bawaan `{ pointsOn: true, pointsPerAmount: 10000, redeemOn: false, pointValue: 100 }`. Di body PUT, `redeemOn` dan `pointValue` opsional (tidak dikirim = nilai tersimpan dipertahankan).
+`MemberSettings = { pointsOn: boolean, earnMode: "amount"|"item", pointsPerAmount: integer >= 100, earnPoints: integer 1-1000, redeemOn: boolean, pointValue: integer >= 1 }`, bawaan `{ pointsOn: true, earnMode: "amount", pointsPerAmount: 100, earnPoints: 1, redeemOn: false, pointValue: 1 }` (belanja Rp100 = 1 poin, 1 poin = Rp1). Di body PUT, `earnMode`, `earnPoints`, `redeemOn`, dan `pointValue` opsional (tidak dikirim = nilai tersimpan dipertahankan).
 
 - `phone` dinormalisasi: angka saja, `+62`/`62` jadi `0`, awalan `8` jadi `08`, harus 9 sampai 15 digit (`422 INVALID_PHONE`). Unik per tenant di antara member yang belum dihapus (`409 MEMBER_PHONE_TAKEN`).
 - Statistik tidak disimpan, dihitung dari `orders` dengan `member_id` yang tidak dibatalkan: `points = jumlah pointsEarned - jumlah pointsRedeemed`, `visitCount = jumlah order`, `totalSpent` = rumus omzet dashboard (total tanpa pajak, dikurangi refund proporsional), `lastVisitAt = paidAt terakhir`. Batal order otomatis menarik poin yang didapat dan mengembalikan poin yang ditukar. Refund sebagian tidak mengubah poin.
@@ -413,7 +413,10 @@ Opsional: transaksi tetap sah tanpa member. Migrasi backend `drizzle/0004_member
 Rumus poin (identik FE `src/domain/entities/member.ts` dan BE `src/modules/members/domain/member.ts`):
 
 ```
-pointsEarned = pointsOn && memberId ? floor(order.subtotal / pointsPerAmount) : 0   // subtotal = setelah diskon dan tukar poin, sebelum service dan pajak
+// subtotal = setelah diskon dan tukar poin, sebelum service dan pajak
+pointsEarned = 0                                      bila !pointsOn, tanpa member, atau subtotal <= 0
+             = floor(order.subtotal / pointsPerAmount) * earnPoints bila earnMode "amount" (tiap Rp X dapat Y poin)
+             = jumlah items[].qty                      bila earnMode "item" (1 poin per item, add-on tidak dihitung)
 ```
 
 ### Tukar poin dan poin dibekukan (2026-12-23)
@@ -439,7 +442,7 @@ order.subtotal = dasar - pointsDiscount        // service, pajak, dan poin baru 
 ### Payload `order.paid` (field opsional baru)
 
 - `order.memberId: uuid|null`, `order.memberName: string|null` (disalin, wajib bila ada `memberId`), `order.pointsEarned: integer >= 0` (dihitung perangkat).
-- Ditolak (`rejected`): `memberId` tanpa `memberName`, `pointsEarned > 0` tanpa `memberId`, `pointsEarned > subtotal`.
+- Ditolak (`rejected`): `memberId` tanpa `memberName`, `pointsEarned > 0` tanpa `memberId`, `pointsEarned` melebihi batas wajar (10 x subtotal, atau jumlah item).
 - Ditandai (`conflict`, flag `unknown_member`): `memberId` tidak dikenal server (tetap disimpan).
 - Setiap order/batal/refund untuk member menyentuh `members.updated_at`, jadi statistik baru ikut `/sync/pull` berikutnya.
 

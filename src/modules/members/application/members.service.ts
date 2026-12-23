@@ -3,6 +3,7 @@ import { conflict, notFound, unprocessable } from '../../../shared/domain/errors
 import {
   defaultMemberSettings,
   emptyStats,
+  MIN_POINTS_PER_AMOUNT,
   isPausedAt,
   nextPauses,
   normalizePhone,
@@ -130,14 +131,14 @@ export class MembersService {
   }
 
   async settings(tenantId: string): Promise<MemberSettings> {
-    // Data lama belum punya redeemOn/pointValue: lengkapi dengan bawaan.
+    // Data lama belum punya earnMode/earnPoints/redeemOn/pointValue: lengkapi dengan bawaan.
     return { ...defaultMemberSettings(), ...(await this.settingsRepo.get(tenantId)) }
   }
 
-  /** redeemOn/pointValue opsional (aplikasi versi lama tidak mengirimnya): nilai tersimpan dipertahankan. */
+  /** earnMode/earnPoints/redeemOn/pointValue opsional (aplikasi versi lama tidak mengirimnya): nilai tersimpan dipertahankan. */
   async saveSettings(tenantId: string, input: Pick<MemberSettings, 'pointsOn' | 'pointsPerAmount'> & Partial<MemberSettings>) {
     const s: MemberSettings = { ...(await this.settings(tenantId)), ...input }
-    if (s.pointsPerAmount < 100) throw unprocessable('INVALID_MEMBER_SETTINGS', 'Belanja per poin minimal Rp100')
+    if (s.pointsPerAmount < MIN_POINTS_PER_AMOUNT) throw unprocessable('INVALID_MEMBER_SETTINGS', 'Nominal belanja minimal Rp100')
     if (s.pointValue < 1) throw unprocessable('INVALID_MEMBER_SETTINGS', 'Nilai 1 poin minimal Rp1')
     const now = this.clock.now()
     await this.settingsRepo.save(tenantId, s, nextPauses(await this.settingsRepo.pauses(tenantId), s.pointsOn, now), now)

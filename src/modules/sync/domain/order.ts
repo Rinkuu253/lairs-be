@@ -1,4 +1,5 @@
 import { expectedTotal } from '../../../shared/domain/pricing'
+import { MAX_EARN_POINTS, MIN_POINTS_PER_AMOUNT } from '../../members/domain/member'
 import type { OrderChannel, OrderType, PaymentMethod } from '../../../shared/domain/types'
 
 export interface PaidOrderAddon {
@@ -108,7 +109,9 @@ export const validatePaidOrder = (p: PaidOrder, ctx: { deviceId: string; deviceC
     errors.push('metode bayar ojol hanya untuk orderType online')
   if (o.memberId && !o.memberName?.trim()) errors.push('order.memberId wajib disertai memberName')
   if (!o.memberId && (o.pointsEarned ?? 0) > 0) errors.push('pointsEarned hanya untuk order dengan member')
-  if ((o.pointsEarned ?? 0) > Math.max(0, o.subtotal)) errors.push('pointsEarned melebihi subtotal')
+  // Batas kewajaran untuk kedua cara poin: per nominal (aturan paling murah hati) atau per item (jumlah qty).
+  const itemCount = p.items.reduce((s, it) => s + it.qty, 0)
+  if ((o.pointsEarned ?? 0) > Math.max((o.subtotal * MAX_EARN_POINTS) / MIN_POINTS_PER_AMOUNT, itemCount)) errors.push('pointsEarned melebihi batas wajar')
   if (!o.memberId && (o.pointsRedeemed ?? 0) > 0) errors.push('pointsRedeemed hanya untuk order dengan member')
   if ((o.pointsRedeemed ?? 0) > 0 !== (o.pointsDiscount ?? 0) > 0) errors.push('pointsRedeemed dan pointsDiscount harus diisi bersama')
   if (p.items.length === 0) errors.push('order tanpa item')
